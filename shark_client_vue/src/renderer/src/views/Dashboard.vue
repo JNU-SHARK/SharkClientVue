@@ -124,26 +124,35 @@ watch(isF11Enabled, (val) => {
       <div class="hint">{{ hintText }}</div>
     </main>
 
-    <!-- 定位包装器 -->
     <div class="hud-wrapper hud-top-right">
-      <HudPanel title="场上所有己方机器人状态（6个）" :team="selectedTeam" :locked="areHudsLocked">
-        <div class="status-row">在线：6</div>
-        <div class="status-row">待命：1</div>
+      <HudPanel
+        title="队伍状态 (6)"
+        :team="selectedTeam"
+        :locked="areHudsLocked"
+      >
+        <div class="status-row">
+          <span>在线:</span>
+          <span class="value">6</span>
+        </div>
+        <div class="status-row">
+          <span>待命:</span>
+          <span class="value">1</span>
+        </div>
       </HudPanel>
     </div>
 
     <div class="hud-wrapper hud-bottom-left">
-      <HudPanel title="机器人模块状态显示" :team="selectedTeam" :locked="areHudsLocked">
+      <HudPanel title="模块状态" :team="selectedTeam" :locked="areHudsLocked">
         <div class="small-body">
-          <div>相机：{{ cameraStatus }}</div>
-          <div>通信：良好</div>
-          <div>电源：84%</div>
+          <div class="status-row"><span>相机:</span> <span class="value status-ok">{{ cameraStatus }}</span></div>
+          <div class="status-row"><span>通信:</span> <span class="value status-ok">良好</span></div>
+          <div class="status-row"><span>电源:</span> <span class="value">84%</span></div>
         </div>
       </HudPanel>
     </div>
 
     <div class="hud-wrapper hud-bottom-right">
-      <HudPanel title="机器人血量" :team="selectedTeam" :locked="areHudsLocked">
+      <HudPanel title="队伍血量" :team="selectedTeam" :locked="areHudsLocked">
         <div class="small-body">
           <div class="hp-row"><span class="hp-label">红队A:</span><span class="hp-value">88%</span></div>
           <div class="hp-row"><span class="hp-label">红队B:</span><span class="hp-value">76%</span></div>
@@ -244,17 +253,17 @@ watch(isF11Enabled, (val) => {
 .hud-top-right {
   top: 18px;
   right: 18px;
-  width: 420px;
+  width: 280px;
 }
 .hud-bottom-left {
   left: 28px;
   bottom: 26px;
-  width: 320px;
+  width: 220px;
 }
 .hud-bottom-right {
   right: 28px;
   bottom: 26px;
-  width: 320px;
+  width: 220px;
 }
 
 /* HUD 内部内容样式 */
@@ -262,21 +271,38 @@ watch(isF11Enabled, (val) => {
   font-size: 13px;
 }
 .status-row {
-  padding: 6px 0;
-  border-bottom: 1px dashed rgba(255, 255, 255, 0.03);
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+.status-row:last-child {
+  border-bottom: none;
+}
+.status-row .value {
+  font-weight: 500;
+  color: #fff;
+}
+.status-row .status-ok {
+  color: #4ade80; /* green-400 */
 }
 .hp-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 6px 0;
+  padding: 4px 0;
 }
 .hp-label {
   color: rgba(255, 255, 255, 0.7);
 }
 .hp-value {
-  color: #ff6b81;
   font-weight: 700;
+}
+:deep(.team-red) .hp-value {
+  color: #f87171; /* red-400 */
+}
+:deep(.team-blue) .hp-value {
+  color: #60a5fa; /* blue-400 */
 }
 
 /* 设置弹窗 */
