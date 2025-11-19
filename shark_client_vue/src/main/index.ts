@@ -13,7 +13,10 @@ function createWindow(): void {
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false
+      sandbox: false,
+      // 强制启用安全隔离并禁用 nodeIntegration
+      contextIsolation: true,
+      nodeIntegration: false
     }
   })
 
@@ -33,6 +36,51 @@ function createWindow(): void {
   } else {
     mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
+
+  // IPC test
+  ipcMain.on('ping', () => console.log('pong'))
+
+  // Robomaster: 接收命令并打印（可替换为硬件适配层）
+  ipcMain.on('robot-command', (_event, payload) => {
+    console.log('[robot-command]', payload)
+    // 在此处可转发至串口/网络模块
+  })
+
+  // Robomaster: 支持 invoke 风格的请求（示例：getStatus / setStrategy）
+  ipcMain.handle('robot-invoke', async (_event, method: string, ...args: any[]) => {
+    if (method === 'getStatus') {
+      // 返回演示状态，真实项目替换为实际查询
+      return {
+        ok: true,
+        mode: 'idle',
+        battery: 84
+      }
+    }
+    if (method === 'setStrategy') {
+      const [strategy] = args
+      console.log('[setStrategy]', strategy)
+      return { ok: true }
+    }
+    return { ok: false, error: 'unknown method' }
+  })
+
+  // 向渲染器定期推送模拟 telemetry（仅示例）
+  const telemetryInterval = setInterval(() => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      const telemetry = {
+        battery: Math.max(0, 100 - Math.floor((Date.now() / 1000) % 100)),
+        x: parseFloat((Math.sin(Date.now() / 1000) * 2).toFixed(2)),
+        y: parseFloat((Math.cos(Date.now() / 1000) * 2).toFixed(2)),
+        heading: Math.floor((Date.now() / 100) % 360),
+        timestamp: Date.now()
+      }
+      mainWindow.webContents.send('robot-telemetry', telemetry)
+    }
+  }, 1000)
+
+  mainWindow.on('closed', () => {
+    clearInterval(telemetryInterval)
+  })
 }
 
 // This method will be called when Electron has finished
@@ -48,9 +96,6 @@ app.whenReady().then(() => {
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
   })
-
-  // IPC test
-  ipcMain.on('ping', () => console.log('pong'))
 
   createWindow()
 
