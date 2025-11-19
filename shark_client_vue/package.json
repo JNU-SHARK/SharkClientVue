@@ -1,5 +1,6 @@
 {
   "name": "shark_client_vue",
+  "productName": "SharkClient",
   "version": "1.0.0",
   "description": "An Electron application with Vue and TypeScript",
   "main": "./out/main/index.js",
@@ -23,12 +24,14 @@
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
-    "electron-updater": "^6.3.9"
+    "electron-updater": "^6.3.9",
+    "js-yaml": "^4.1.0"
   },
   "devDependencies": {
     "@electron-toolkit/eslint-config-prettier": "3.0.0",
     "@electron-toolkit/eslint-config-ts": "^3.1.0",
     "@electron-toolkit/tsconfig": "^2.0.0",
+    "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.18.6",
     "@vitejs/plugin-vue": "^6.0.1",
     "electron": "^38.1.2",

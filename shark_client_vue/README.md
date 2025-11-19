@@ -1,54 +1,49 @@
-# shark_client_vue
+# Robomaster 自定义客户端 (Vue + Electron)
 
-An Electron application with Vue and TypeScript
+这是一个使用 Electron、Vue 3 和 TypeScript 构建的 Robomaster 机器人比赛自定义客户端。
 
-## Recommended IDE Setup
+## 功能
 
-- [VSCode](https://code.visualstudio.com/) + [ESLint](https://marketplace.visualstudio.com/items?itemName=dbaeumer.vscode-eslint) + [Prettier](https://marketplace.visualstudio.com/items?itemName=esbenp.prettier-vscode) + [Volar](https://marketplace.visualstudio.com/items?itemName=Vue.volar)
+- **多视图界面**: 通过一个 macOS 风格的 Dock 导航栏在五个主要视图之间切换：
+  - **Dashboard**: 系统概览和机器人状态。
+  - **Telemetry**: 实时显示机器人的遥测数据（如电量、位置）。
+  - **Controls**: 提供手动远程控制界面。
+  - **Strategy**: 编辑和下发自定义策略脚本。
+  - **Settings**: 配置客户端和连接参数。
+- **安全通信**: 使用 Electron 的 `contextBridge` 来确保渲染器进程和主进程之间的安全通信。
+- **技术栈**:
+  - [Electron](https://www.electronjs.org/)
+  - [Vue 3](https://vuejs.org/)
+  - [TypeScript](https://www.typescriptlang.org/)
+  - [Vite](https://vitejs.dev/) (通过 [electron-vite](https://electron-vite.org/))
 
-## Project Setup
+## 开发设置
 
-### Install
+### 安装依赖
 
 ```bash
-$ npm install
+npm install
 ```
 
-### Development
+### 本地开发
+
+启动应用程序进行开发，支持热重载。
 
 ```bash
-$ npm run dev
+npm run dev
 ```
 
-### Build
+### 构建应用
+
+为你的平台构建可执行文件。
 
 ```bash
-# For windows
-$ npm run build:win
+# Windows
+npm run build:win
 
-# For macOS
-$ npm run build:mac
+# macOS
+npm run build:mac
 
-# For Linux
-$ npm run build:linux
+# Linux
+npm run build:linux
 ```
-
-## 工程分析摘要
-
-- 技术栈：Electron + Vue 3 + TypeScript，使用 electron-vite 开发与构建，electron-builder 打包。
-- 主要入口：
-  - 主进程： src/main/index.ts
-  - Preload： src/preload/index.ts（通过 @electron-toolkit/preload 的 electronAPI 暴露）
-  - 渲染器： src/renderer/src/main.ts，页面入口为 src/renderer/index.html
-- 推荐快速检查命令：
-  - npm install
-  - npm run dev
-  - npm run build
-  - npm run lint
-  - npm run typecheck
-- 优先改进建议：
-  1. 强化类型：为 window.api 定义具体接口，提升 renderer 的类型检查覆盖。  
-  2. 明确安全配置：在 BrowserWindow 的 webPreferences 中显式设置 contextIsolation: true 与 nodeIntegration: false。  
-  3. 在 CI 中添加 lint 与 typecheck 步骤以防止类型/代码风格回退。
-- 其他注意事项：
-  - index.html 已设置了基本 CSP，打包配置位于 electron-builder.yml，可根据发布流程调整 auto-updates 配置。

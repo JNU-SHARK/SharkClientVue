@@ -1,7 +1,36 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, globalShortcut, protocol } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import icon from '../../resources/icon.png?asset'
+import icon from '/resources/SHARK.ico?asset'
+import splash from '/resources/splash.html?asset'
+import { readFileSync } from 'fs'
+import yaml from 'js-yaml'
+
+// --- 读取 package.json ---
+const packageJson = JSON.parse(readFileSync(join(__dirname, '../../package.json'), 'utf8'))
+const appVersion = packageJson.version
+// --- 修改: 读取并解析机器人选项 YAML 文件 ---
+const robotTypes = yaml.load(readFileSync(join(__dirname, '../../resources/RoboSelect.yaml'), 'utf8')) as string[]
+// --- 结束 ---
+
+let splashWindow: BrowserWindow | null
+
+function createSplashWindow(): void {
+  splashWindow = new BrowserWindow({
+    width: 450,
+    height: 300,
+    frame: false,
+    transparent: true,
+    alwaysOnTop: true,
+    center: true,
+    resizable: false,
+    icon // 新增: 为闪屏窗口设置图标
+  })
+  splashWindow.loadFile(splash)
+  splashWindow.on('closed', () => {
+    splashWindow = null
+  })
+}
 
 function createWindow(): void {
   // Create the browser window.
@@ -9,20 +38,92 @@ function createWindow(): void {
     width: 900,
     height: 670,
     show: false,
+    frame: false, // 移除原生窗口框架
+    fullscreen: true, // 新增: 强制以全屏模式启动
     autoHideMenuBar: true,
-    ...(process.platform === 'linux' ? { icon } : {}),
+    icon, // 修改: 确保图标在所有平台都生效
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
-      // 强制启用安全隔离并禁用 nodeIntegration
-      contextIsolation: true,
-      nodeIntegration: false
+      contextIsolation: true, // 启用上下文隔离
+      nodeIntegration: false, // 禁用 Node.js 集成
+      autoplayPolicy: 'no-user-gesture-required' // 新增: 禁用自动播放策略
     }
   })
 
   mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
+    // 当主窗口准备好后，等待 2 秒再关闭闪屏并显示主窗口
+    setTimeout(() => {
+      if (splashWindow) {
+        splashWindow.close()
+      }
+      mainWindow.show()
+    }, 2000)
   })
+
+  // --- F11 快捷键注册 ---
+  ipcMain.on('set-f11-shortcut', (_event, enabled: boolean) => {
+    if (enabled) {
+      globalShortcut.register('F11', () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.setFullScreen(!mainWindow.isFullScreen())
+        }
+      })
+    } else {
+      globalShortcut.unregister('F11')
+    }
+  })
+  // --- 结束 ---
+
+  // --- 响应应用信息请求 ---
+  ipcMain.handle('get-app-info', () => {
+    return {
+      name: 'SharkClient',
+      version: appVersion
+    }
+  })
+  // --- 新增: 响应机器人列表请求 ---
+  ipcMain.handle('get-robot-types', () => {
+    return robotTypes
+  })
+  // --- 结束 ---
+
+  // --- 新增: 监听来自 Worker 的消息 ---
+  ipcMain.on('log-worker-message', (_event, message: string) => {
+    console.log('[From Worker via Renderer]:', message)
+  })
+  // --- 结束 ---
+
+  // --- 修改: 窗口控制 IPC 监听器以支持全屏切换 ---
+  ipcMain.on('window-minimize', () => {
+    mainWindow.minimize()
+  })
+
+  ipcMain.on('window-maximize', () => {
+    // 现在这个按钮用于切换全屏状态
+    mainWindow.setFullScreen(!mainWindow.isFullScreen())
+  })
+
+  ipcMain.on('window-close', () => {
+    mainWindow.close()
+  })
+
+  // --- 新增: 响应重载请求 ---
+  ipcMain.on('reload-window', () => {
+    if (mainWindow) {
+      mainWindow.webContents.reload()
+    }
+  })
+  // --- 结束 ---
+
+  // 当窗口进入/退出全屏时，通知渲染器进程更新UI
+  mainWindow.on('enter-full-screen', () => {
+    mainWindow.webContents.send('window-maximized-state', true)
+  })
+  mainWindow.on('leave-full-screen', () => {
+    mainWindow.webContents.send('window-maximized-state', false)
+  })
+  // --- 结束 ---
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)
@@ -36,59 +137,29 @@ function createWindow(): void {
   } else {
     mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
-
-  // IPC test
-  ipcMain.on('ping', () => console.log('pong'))
-
-  // Robomaster: 接收命令并打印（可替换为硬件适配层）
-  ipcMain.on('robot-command', (_event, payload) => {
-    console.log('[robot-command]', payload)
-    // 在此处可转发至串口/网络模块
-  })
-
-  // Robomaster: 支持 invoke 风格的请求（示例：getStatus / setStrategy）
-  ipcMain.handle('robot-invoke', async (_event, method: string, ...args: any[]) => {
-    if (method === 'getStatus') {
-      // 返回演示状态，真实项目替换为实际查询
-      return {
-        ok: true,
-        mode: 'idle',
-        battery: 84
-      }
-    }
-    if (method === 'setStrategy') {
-      const [strategy] = args
-      console.log('[setStrategy]', strategy)
-      return { ok: true }
-    }
-    return { ok: false, error: 'unknown method' }
-  })
-
-  // 向渲染器定期推送模拟 telemetry（仅示例）
-  const telemetryInterval = setInterval(() => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      const telemetry = {
-        battery: Math.max(0, 100 - Math.floor((Date.now() / 1000) % 100)),
-        x: parseFloat((Math.sin(Date.now() / 1000) * 2).toFixed(2)),
-        y: parseFloat((Math.cos(Date.now() / 1000) * 2).toFixed(2)),
-        heading: Math.floor((Date.now() / 100) % 360),
-        timestamp: Date.now()
-      }
-      mainWindow.webContents.send('robot-telemetry', telemetry)
-    }
-  }, 1000)
-
-  mainWindow.on('closed', () => {
-    clearInterval(telemetryInterval)
-  })
 }
 
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
+  // --- 新增: 注册自定义协议以可靠地加载本地媒体文件 ---
+  protocol.registerFileProtocol('app', (request, callback) => {
+    // 从 URL 中剥离协议头，例如 'app://test.mp4' -> 'test.mp4'
+    const url = request.url.slice('app://'.length)
+    try {
+      // 将路径正确地拼接为指向 resources 文件夹的物理路径
+      const filePath = join(__dirname, '../../resources', url)
+      callback({ path: filePath })
+    } catch (error) {
+      console.error(`无法解析自定义协议路径: ${request.url}`, error)
+      callback({ error: -6 }) // FILE_NOT_FOUND
+    }
+  })
+  // --- 结束 ---
+
   // Set app user model id for windows
-  electronApp.setAppUserModelId('com.electron')
+  electronApp.setAppUserModelId('com.robomaster.client')
 
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
@@ -97,6 +168,7 @@ app.whenReady().then(() => {
     optimizer.watchWindowShortcuts(window)
   })
 
+  createSplashWindow()
   createWindow()
 
   app.on('activate', function () {
@@ -113,6 +185,11 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit()
   }
+})
+
+// 新增: 确保应用退出时注销所有快捷键
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll()
 })
 
 // In this file you can include the rest of your app's specific main process

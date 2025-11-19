@@ -1,35 +1,48 @@
 <script setup lang="ts">
-import { ref, watch, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted, computed } from 'vue'
+import TitleBar from './components/TitleBar.vue'
 import Dashboard from './views/Dashboard.vue'
 import Telemetry from './views/Telemetry.vue'
 import Controls from './views/Controls.vue'
 import Strategy from './views/Strategy.vue'
 import Settings from './views/Settings.vue'
+import Debug from './views/Debug.vue'
 
-type Tab = 'Dashboard' | 'Telemetry' | 'Controls' | 'Strategy' | 'Settings'
-const tabs: Tab[] = ['Dashboard', 'Telemetry', 'Controls', 'Strategy', 'Settings']
+type Tab = 'Dashboard' | 'Telemetry' | 'Controls' | 'Strategy' | 'Settings' | 'Debug'
+const tabs: { id: Tab; label: string; icon: string }[] = [
+  { id: 'Dashboard', label: '图传', icon: '🏁' },
+  { id: 'Telemetry', label: '遥测', icon: '📡' },
+  { id: 'Controls', label: '控制', icon: '🎮' },
+  { id: 'Debug', label: '调试信息', icon: '🐞' },
+  { id: 'Strategy', label: '策略', icon: '🧭' },
+  { id: 'Settings', label: '设置', icon: '⚙️' }
+]
 const current = ref<Tab>('Dashboard')
 
-// telemetry store
-const telemetry = ref<any>(null)
-let removeTelemetryListener: (() => void) | null = null
+const components = {
+  Dashboard,
+  Telemetry,
+  Controls,
+  Strategy,
+  Settings,
+  Debug
+}
 
-// 当切换到 Telemetry 页时订阅；切走则移除订阅
-watch(current, (to) => {
-  if (removeTelemetryListener) {
-    removeTelemetryListener()
-    removeTelemetryListener = null
-  }
-  if (to === 'Telemetry' && window.api?.onTelemetry) {
-    removeTelemetryListener = window.api.onTelemetry((data: any) => {
-      telemetry.value = data
-    })
-  }
+const isFullScreen = ref(true)
+let cleanupListener: (() => void) | null = null
+
+const isDashboardActive = computed(() => current.value === 'Dashboard')
+
+onMounted(() => {
+  cleanupListener = window.api.onMaximizedStateChanged((state) => {
+    isFullScreen.value = state
+  })
 })
 
-// 清理
 onUnmounted(() => {
-  if (removeTelemetryListener) removeTelemetryListener()
+  if (cleanupListener) {
+    cleanupListener()
+  }
 })
 
 function selectTab(t: Tab) {
@@ -38,54 +51,182 @@ function selectTab(t: Tab) {
 </script>
 
 <template>
-  <div id="app" style="display:flex; width:100%; height:100vh; padding:20px; box-sizing:border-box;">
-    <aside style="width:200px; margin-right:20px;">
-      <div style="font-weight:700; font-size:18px; margin-bottom:12px;">Robomaster Client</div>
-      <nav>
-        <button
-          v-for="t in tabs"
-          :key="t"
-          @click="selectTab(t)"
-          :style="{
-            display: 'block',
-            width: '100%',
-            marginBottom: '8px',
-            padding: '10px',
-            textAlign: 'left',
-            background: current===t ? '#3b82f6' : '#2a2a2a',
-            color: 'white',
-            borderRadius: '6px',
-            border: 'none',
-            cursor: 'pointer'
-          }"
-        >
-          {{ t }}
-        </button>
-      </nav>
-    </aside>
+  <div id="app-root" :class="{ 'fullscreen-content-active': isDashboardActive }">
+    <TitleBar v-if="!isFullScreen" />
+    <div class="app-content-wrapper">
+      <main :class="['content', { 'no-padding': isDashboardActive }]">
+        <keep-alive>
+          <component :is="components[current]" />
+        </keep-alive>
+      </main>
 
-    <main style="flex:1; background: rgba(25,25,25,0.6); padding:16px; border-radius:8px; color:var(--color-text);">
-      <component
-        v-if="current === 'Dashboard'"
-        :is="Dashboard"
-      />
-      <component
-        v-else-if="current === 'Telemetry'"
-        :is="Telemetry"
-        :telemetry="telemetry"
-      />
-      <component
-        v-else-if="current === 'Controls'"
-        :is="Controls"
-      />
-      <component
-        v-else-if="current === 'Strategy'"
-        :is="Strategy"
-      />
-      <component
-        v-else-if="current === 'Settings'"
-        :is="Settings"
-      />
-    </main>
+      <div class="dock-wrapper">
+        <nav class="dock">
+          <button
+            v-for="t in tabs"
+            :key="t.id"
+            @click="selectTab(t.id)"
+            :class="{ 'dock-btn': true, active: current === t.id }"
+            :title="t.label"
+          >
+            <span class="icon">{{ t.icon }}</span>
+            <span class="label">{{ t.label }}</span>
+          </button>
+        </nav>
+      </div>
+    </div>
   </div>
 </template>
+
+<style scoped>
+#app-root {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-background-soft);
+  color: var(--color-text);
+  border: 1px solid #3c3c3c;
+  border-radius: 8px;
+  overflow: hidden;
+  transition:
+    border-radius 0.2s ease-in-out,
+    border-color 0.2s ease-in-out;
+}
+
+#app-root.fullscreen-content-active {
+  border-radius: 0;
+  border-color: transparent;
+}
+
+.app-content-wrapper {
+  flex: 1;
+  position: relative;
+  display: flex;
+  min-height: 0;
+}
+
+.content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px;
+  padding-bottom: 96px;
+}
+
+.content.no-padding {
+  padding: 0;
+  overflow: hidden;
+}
+
+/* 自动隐藏 Dock 的容器 */
+.dock-wrapper {
+  position: fixed;
+  bottom: 0;
+  /* 修改: 将触发区域从全屏宽度改为居中的固定宽度 */
+  left: 50%;
+  transform: translateX(-50%);
+  width: 500px;
+  /* 结束修改 */
+  display: flex;
+  justify-content: center;
+  padding-bottom: 5px;
+  z-index: 100;
+}
+
+.dock {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 14px;
+  height: 56px;
+  border-radius: 20px;
+  background-color: rgba(25, 28, 38, 0.3);
+  backdrop-filter: blur(30px) saturate(1.2);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.05);
+  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  transform: translateY(calc(100% + 10px));
+}
+
+.dock-wrapper:hover .dock {
+  transform: translateY(0);
+}
+
+.dock-btn {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  border: none;
+  color: rgba(235, 235, 245, 0.6);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  outline: none;
+  background: transparent;
+  position: relative;
+  z-index: 1;
+  transition: color 0.25s ease;
+}
+
+.dock-btn::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background-color: #2d3748;
+  border: 1px solid rgba(124, 139, 161, 0.2);
+  z-index: -1;
+  opacity: 0;
+  transform: scale(0.9);
+  transition: all 0.25s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+
+.dock-btn.active::before {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.dock-btn.active {
+  color: #c4dfff;
+}
+
+.dock-btn:not(.active):hover {
+  color: white;
+}
+
+.icon {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.label {
+  position: absolute;
+  bottom: 68px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 12px;
+  border-radius: 10px;
+  white-space: nowrap;
+  background-color: rgba(25, 28, 38, 0.3);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.05);
+  color: #fff;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(10px) scale(0.9);
+  transition:
+    opacity 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+    transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.dock-btn:hover .label {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+</style>
