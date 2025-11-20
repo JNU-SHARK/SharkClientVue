@@ -2,7 +2,7 @@
   "name": "shark_client_vue",
   "productName": "SharkClient",
   "version": "1.0.0",
-  "description": "An Electron application with Vue and TypeScript",
+  "description": "SharkClient",
   "main": "./out/main/index.js",
   "author": "example.com",
   "homepage": "https://electron-vite.org",
@@ -25,7 +25,9 @@
     "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
     "electron-updater": "^6.3.9",
-    "js-yaml": "^4.1.0"
+    "ffmpeg-static": "^5.2.0",
+    "js-yaml": "^4.1.0",
+    "node-rtsp-stream": "^0.0.9"
   },
   "devDependencies": {
     "@electron-toolkit/eslint-config-prettier": "3.0.0",

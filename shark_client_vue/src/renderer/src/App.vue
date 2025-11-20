@@ -31,7 +31,10 @@ const components = {
 const isFullScreen = ref(true)
 let cleanupListener: (() => void) | null = null
 
-const isDashboardActive = computed(() => current.value === 'Dashboard')
+// 修改: 更新计算属性以包含 Telemetry 页面
+const isFullScreenContentActive = computed(() =>
+  ['Dashboard', 'Telemetry'].includes(current.value)
+)
 
 onMounted(() => {
   cleanupListener = window.api.onMaximizedStateChanged((state) => {
@@ -51,10 +54,10 @@ function selectTab(t: Tab) {
 </script>
 
 <template>
-  <div id="app-root" :class="{ 'fullscreen-content-active': isDashboardActive }">
+  <div id="app-root" :class="{ 'fullscreen-content-active': isFullScreenContentActive }">
     <TitleBar v-if="!isFullScreen" />
     <div class="app-content-wrapper">
-      <main :class="['content', { 'no-padding': isDashboardActive }]">
+      <main :class="['content', { 'no-padding': isFullScreenContentActive }]">
         <keep-alive>
           <component :is="components[current]" />
         </keep-alive>
@@ -109,7 +112,6 @@ function selectTab(t: Tab) {
   flex: 1;
   overflow-y: auto;
   padding: 24px;
-  padding-bottom: 96px;
 }
 
 .content.no-padding {
