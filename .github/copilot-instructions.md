@@ -1,57 +1,159 @@
-## 概述
+# SharkClient 开发指南（AI 代理专用）
 
-这是一个使用 Electron、Vue 3 和 TypeScript 构建的 Robomaster 机器人比赛自定义客户端。它具有一个多视图界面，并通过 `contextBridge` 实现安全的进程间通信。
+## 🏗️ 架构总览
 
-## 关键技术
+Electron + Vue 3 + TypeScript 的 RoboMaster 比赛客户端，集成 WebRTC 实时图传和 Python AI 检测服务。三层架构：
 
-- **框架**: Electron (使用 `electron-vite`), Vue 3
-- **语言**: TypeScript
-- **构建/打包**: `electron-builder`
+- **主进程** (`src/main/index.ts`): 窗口管理、Python 子进程、文件 I/O、IPC 处理
+- **预加载层** (`src/preload/index.ts`): 安全桥接，通过 `contextBridge` 暴露 `window.api`
+- **渲染器** (`src/renderer/src/`): Vue 3 UI，视图在 `views/`，组件在 `components/`
 
-## 项目结构
+## ⚡ 关键数据流
 
-代码库分为三个主要部分，对应于 Electron 的进程模型：
+### WebRTC 视频管道
 
-1.  **`src/main`**: Electron 主进程
-    - 处理窗口管理、系统集成和所有需要 Node.js 访问权限的后端逻辑（例如，与机器人硬件的通信）。
-    ````instructions
-    ## 概要（给 AI 代码代理）
+`Dashboard.vue` 使用 `simple-peer` 创建**本地双 peer 回环**（`ICE_CONFIG: { iceServers: [] }`），实现摄像头/视频文件播放：
 
-    这是一个基于 Electron + Vue 3 + TypeScript 的桌面客户端，代码分为三层：`main`（Node/Electron 主进程）、`preload`（contextBridge）和 `renderer`（Vue 前端）。修改时请保持进程边界清晰：所有需要 Node API 的逻辑应在 `src/main`，UI/视图逻辑应在 `src/renderer`，并通过 `src/preload/index.ts` 暴露的安全 IPC 接口交互。
+```typescript
+peer1 = new Peer({ initiator: true, stream: localStream, config: ICE_CONFIG })
+peer2 = new Peer({ config: ICE_CONFIG })
+peer1.on('signal', (data) => peer2.signal(data))
+peer2.on('signal', (data) => peer1.signal(data))
+```
 
-    **快速入口示例**
-    - **主进程**: `src/main/index.ts`
-    - **预加载/IPC 声明**: `src/preload/index.ts` 和 `src/preload/index.d.ts`（查看 `window.electron.*` 的类型）
-    - **渲染器入口**: `src/renderer/src/main.ts`，根组件 `src/renderer/src/App.vue`，视图在 `src/renderer/src/views/`
+**注意**：离线运行不需要 STUN/TURN，外网场景需手动配置 `iceServers`。
 
-    **开发/构建常用命令（PowerShell）**
-    ## 项目速览
-    - Electron + Vue 3 + TypeScript 构建的 Robomaster 客户端，代码分层：`src/main`（主进程）、`src/preload`（安全桥接）、`src/renderer`（Vue 前端）。
-    - 主进程入口 `src/main/index.ts` 负责窗口、设置存储（`settings.json`）、机器人类型加载（`resources/RoboSelect.yaml`）。渲染器入口 `src/renderer/src/main.ts` 挂载各视图。
-    - 预加载层 (`src/preload/index.ts`) 暴露 `window.api`、`window.secureRandom` 等 IPC API；新增方法必须同步更新 `src/preload/index.d.ts`。
+### AI 检测集成
 
-    ## 代码结构与约定
-    - 视图位于 `src/renderer/src/views/`（例如 `Dashboard.vue`、`Telemetry.vue`、`Settings.vue`），组件在 `src/renderer/src/components/`，轻量全局状态存于 `src/renderer/src/store/`。
-    - `Dashboard.vue` 使用 `simple-peer` 创建本地双 peer，默认 `iceServers: []` 以便离线运行；如需外网通讯请显式传入 STUN/TURN。
-    - 任何需要 Node 能力的逻辑都应放在主进程，通过 `contextBridge` 暴露；渲染器禁止直接 `require('fs')` / `import crypto`。
-    - console 输出被重定向至 `store/log.ts`，确保新增日志格式化友好，避免大量冗余文本。
+主进程启动 Python FastAPI 服务器（`startPythonServer()`），渲染器通过 HTTP 发送视频帧：
 
-    ## IPC 模式
-    - 渲染器仅可调用 `window.api.*`：包含机器人指令、窗口控制、边界框存取、重载、F11 快捷键开关等；监听函数需返回清理闭包。
-    - 主进程通过 `ipcMain.handle` 返回 Promise 结果，事件广播使用 `webContents.send`，注意多窗口场景下的目标选择。
-    - 引入新 IPC 前，确认数据可序列化且不会泄露 Node 对象；必要时在 `preload` 侧做数据裁剪。
+```typescript
+// Dashboard.vue: 捕获帧 -> Base64 -> POST /detect
+const imageData = canvas.toDataURL('image/jpeg', 0.8)
+const result = await fetch('http://127.0.0.1:8000/detect', {
+  method: 'POST',
+  body: JSON.stringify({ image: imageData })
+})
+```
 
-    ## 构建与检查
-    - 安装依赖：`npm install`
-    - 开发模式：`npm run dev`（Electron + Vite 热重载）。如遇 Vite 缓存问题，删除 `node_modules/.vite` 后重启。
-    - 类型检查：`npm run typecheck`（分别覆盖主进程与渲染器）。
-    - 代码规范：`npm run lint`；格式化使用 `npm run format`。
-    - 打包：`npm run build` 产出 `out/`，根据平台使用 `npm run build:win|mac|linux`。
+检测框由 `DetectionOverlay.vue` 在 Canvas 上绘制，颜色根据 `team` 字段自动映射（红/蓝/中立）。
 
-    ## 其它注意事项
-    - 修改设置存储逻辑时复用 `readSettings` / `writeSettings`，并确保默认值与 UI 同步。
-    - 机器人型号配置来自 `resources/RoboSelect.yaml`，通过 `window.api.getRobotTypes()` 供前端加载。
-    - WebRTC 相关安全随机数需调用 `window.secureRandom.getRandomValues` 或 `window.api.getRandomBytes`，不要直接依赖浏览器 `crypto`。
-    - Electron DevTools 中的 `Autofill.*` 报错属已知噪声，可忽略。
+### 设置持久化
 
-    请根据以上约定规划改动，保持进程隔离与类型声明同步，能显著降低调试成本。 
+主进程使用 `app.getPath('userData')` 存储 `settings.json`：
+
+```typescript
+function readSettings(): Record<string, unknown> {
+  /* JSON.parse */
+}
+function writeSettings(data: Record<string, unknown>): void {
+  /* writeFileSync */
+}
+```
+
+机器人型号从 `resources/RoboSelect.yaml` 加载，通过 `window.api.getRobotTypes()` 暴露。
+
+## 🔌 IPC 模式指南
+
+### 新增 IPC 的标准流程
+
+1. **主进程** (`src/main/index.ts`): 添加 `ipcMain.handle` / `ipcMain.on` 监听器
+2. **预加载** (`src/preload/index.ts`): 在 `api` 对象中暴露方法
+3. **类型声明** (`src/preload/index.d.ts`): 同步更新 `RobotAPI` 接口
+4. **渲染器**: 调用 `window.api.yourMethod()`
+
+**示例**（读取边界框）：
+
+```typescript
+// main/index.ts
+ipcMain.handle('get-boundary-corners', () => {
+  return readSettings()['boundaryCorners']
+})
+
+// preload/index.ts
+const api: RobotAPI = {
+  getBoundaryCorners: () => ipcRenderer.invoke('get-boundary-corners')
+}
+
+// preload/index.d.ts
+export interface RobotAPI {
+  getBoundaryCorners: () => Promise<{ x: number; y: number }[] | undefined>
+}
+```
+
+### IPC 安全约束
+
+- 监听函数必须返回清理闭包（见 `onMaximizedStateChanged`）
+- 禁止传递 Node 对象（`fs.ReadStream`、`Buffer` 等需序列化）
+- 渲染器**绝不**直接 `require('fs')` 或 `import crypto`
+
+## 🛠️ 开发工作流
+
+### 常用命令（PowerShell）
+
+```powershell
+npm run dev          # 启动 Electron + Vite 热重载（自动启动 Python 服务）
+npm run typecheck    # 类型检查（主进程 + 渲染器）
+npm run lint         # ESLint 检查
+npm run format       # Prettier 格式化
+npm run build:win    # 构建 Windows 可执行文件（out/ 目录）
+```
+
+### Python 服务调试
+
+主进程在 `app.ready` 时调用 `startPythonServer()`，默认使用 `server/test_server.py`（模拟检测）：
+
+```typescript
+pythonProcess = spawn('python', ['server/test_server.py'], {
+  cwd: 'e:\\desktop\\WebVision\\RM2025-Radar-Algorithm',
+  shell: true, // 必须！PowerShell 需要 shell 解析 python 命令
+  stdio: ['ignore', 'pipe', 'pipe']
+})
+```
+
+切换到生产服务器：修改 `spawn` 调用为 `['python', '-m', 'uvicorn', 'server.api_server:app']`。
+
+### 日志系统
+
+`console.*` 被重定向至 `store/log.ts`，限制 200 条记录：
+
+```typescript
+import { addLog } from '@renderer/store/log'
+addLog('warn', '检测服务启动失败', error) // 自动时间戳 + 类型
+```
+
+## 🎨 UI 层约定
+
+### 视图结构
+
+- `Dashboard.vue`: WebRTC 视频 + 检测覆盖层 + HUD（准星、枪口热量）
+- `Settings.vue`: 机器人型号选择、IP/串口配置、F11 快捷键开关
+- `Telemetry.vue`: 边界框绘制（通过 `window.api.setBoundaryCorners` 持久化）
+
+### 快捷键映射
+
+在视图的 `onMounted` 中绑定 `keydown` 事件：
+
+```typescript
+// Dashboard.vue
+function handleKeyPress(e: KeyboardEvent) {
+  if (e.key === 'c' || e.key === 'C') connectWebRTC()
+  if (e.key === 'd' || e.key === 'D') toggleDetection()
+  if (e.key === 'p' || e.key === 'P') isSettingsVisible.value = !isSettingsVisible.value
+}
+```
+
+## 🚨 常见陷阱
+
+1. **Vite 缓存问题**: 删除 `node_modules/.vite` 后重启 `npm run dev`
+2. **Python 编码错误**: 避免在 Python 输出中使用 emoji（已移除）
+3. **检测框缩放**: `DetectionOverlay.vue` 需根据 `videoWidth/videoHeight` 计算 `scaleX/scaleY`
+4. **crypto 随机数**: WebRTC 必须用 `window.secureRandom.getRandomValues()`，不能用浏览器 `crypto`
+5. **DevTools 噪声**: `Autofill.*` 报错可忽略（Electron 已知问题）
+
+## 📦 依赖说明
+
+- `simple-peer`: WebRTC 封装，注意 `@types/simple-peer` 版本匹配
+- `vite-plugin-node-polyfills`: 为渲染器提供 `Buffer`、`crypto` 等 Node 模块（见 `electron.vite.config.ts`）
+- `js-yaml`: 解析 `RoboSelect.yaml`
+- `electron-builder`: 打包工具（配置在 `electron-builder.yml`）

@@ -8,41 +8,41 @@
 
     <!-- 可滚动内容区域 -->
     <div class="settings-container">
-        <!-- 窗口设置 -->
-        <div class="settings-section">
-          <h3 class="section-title">窗口设置</h3>
-          <div class="checkbox-item">
-            <input type="checkbox" id="f11-toggle" v-model="isF11Enabled" />
-            <label for="f11-toggle">启用 F11 全屏切换快捷键</label>
+      <!-- 窗口设置 -->
+      <div class="settings-section">
+        <h3 class="section-title">窗口设置</h3>
+        <div class="checkbox-item">
+          <input type="checkbox" id="f11-toggle" v-model="isF11Enabled" />
+          <label for="f11-toggle">启用 F11 全屏切换快捷键</label>
+        </div>
+      </div>
+
+      <!-- 连接设置 -->
+      <div class="settings-section">
+        <h3 class="section-title">连接设置</h3>
+        <div class="form-group">
+          <div class="form-item">
+            <label for="host">机器人主机</label>
+            <input type="text" id="host" v-model="robotHost" placeholder="192.168.1.100" />
+          </div>
+          <div class="form-item">
+            <label for="port">遥测端口</label>
+            <input type="number" id="port" v-model="telemetryPort" placeholder="8001" />
           </div>
         </div>
+      </div>
 
-        <!-- 连接设置 -->
-        <div class="settings-section">
-          <h3 class="section-title">连接设置</h3>
-          <div class="form-group">
-            <div class="form-item">
-              <label for="host">机器人主机</label>
-              <input type="text" id="host" v-model="robotHost" placeholder="192.168.1.100" />
-            </div>
-            <div class="form-item">
-              <label for="port">遥测端口</label>
-              <input type="number" id="port" v-model="telemetryPort" placeholder="8001" />
-            </div>
-          </div>
-        </div>
+      <!-- 版本信息 -->
+      <div class="settings-section">
+        <h3 class="section-title">客户端版本</h3>
+        <Versions />
+      </div>
 
-        <!-- 版本信息 -->
-        <div class="settings-section">
-          <h3 class="section-title">客户端版本</h3>
-          <Versions />
-        </div>
-
-        <!-- 危险操作区 -->
-        <div class="settings-section danger-zone">
-          <h3 class="section-title danger">危险操作</h3>
-          <button @click="showExitConfirmation" class="exit-btn">退出客户端</button>
-        </div>
+      <!-- 危险操作区 -->
+      <div class="settings-section danger-zone">
+        <h3 class="section-title danger">危险操作</h3>
+        <button @click="showExitConfirmation" class="exit-btn">退出客户端</button>
+      </div>
     </div>
 
     <!-- 确认对话框 -->
@@ -67,13 +67,17 @@ const isExitDialogVisible = ref(false)
 const isF11Enabled = ref(false)
 
 // 监听 F11 状态变化并同步到主进程
-watch(isF11Enabled, (val) => {
-  console.log('[Settings] F11 快捷键状态变更:', val)
-  if (window.api?.setF11Shortcut) {
-    window.api.setF11Shortcut(val)
-    console.log('[Settings] 已发送 F11 状态到主进程')
-  }
-}, { immediate: true })
+watch(
+  isF11Enabled,
+  (val) => {
+    console.log('[Settings] F11 快捷键状态变更:', val)
+    if (window.api?.setF11Shortcut) {
+      window.api.setF11Shortcut(val)
+      console.log('[Settings] 已发送 F11 状态到主进程')
+    }
+  },
+  { immediate: true }
+)
 
 const showExitConfirmation = () => {
   isExitDialogVisible.value = true
@@ -207,7 +211,7 @@ const handleExitCancel = () => {
   background: rgba(0, 0, 0, 0.3);
 }
 
-.checkbox-item input[type="checkbox"] {
+.checkbox-item input[type='checkbox'] {
   width: 18px;
   height: 18px;
   cursor: pointer;

@@ -1,3 +1,5 @@
+<!-- eslint-disable @typescript-eslint/explicit-function-return-type -->
+<!-- eslint-disable @typescript-eslint/no-explicit-any -->
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch, computed, onActivated, onDeactivated } from 'vue'
 import Peer from 'simple-peer'
@@ -79,7 +81,7 @@ async function captureAndDetect() {
     const canvas = document.createElement('canvas')
     canvas.width = video.videoWidth || 1280
     canvas.height = video.videoHeight || 720
-    
+
     // 更新视频尺寸（用于绘制）
     videoSize.value = { width: canvas.width, height: canvas.height }
 
@@ -114,22 +116,26 @@ async function captureAndDetect() {
 async function loadCameraDevices() {
   try {
     const devices = await navigator.mediaDevices.enumerateDevices()
-    cameraDevices.value = devices.filter(d => d.kind === 'videoinput')
-    
+    cameraDevices.value = devices.filter((d) => d.kind === 'videoinput')
+
     // 自动选择第一个物理摄像头
     if (cameraDevices.value.length > 0 && !selectedCameraId.value) {
-      const physicalCamera = cameraDevices.value.find(d => 
-        !d.label.toLowerCase().includes('virtual') &&
-        !d.label.toLowerCase().includes('obs') &&
-        !d.label.toLowerCase().includes('eshare')
+      const physicalCamera = cameraDevices.value.find(
+        (d) =>
+          !d.label.toLowerCase().includes('virtual') &&
+          !d.label.toLowerCase().includes('obs') &&
+          !d.label.toLowerCase().includes('eshare')
       )
       selectedCameraId.value = physicalCamera?.deviceId || cameraDevices.value[0].deviceId
     }
-    
-    console.log('[Dashboard] 加载摄像头设备:', cameraDevices.value.map(d => ({
-      id: d.deviceId,
-      label: d.label
-    })))
+
+    console.log(
+      '[Dashboard] 加载摄像头设备:',
+      cameraDevices.value.map((d) => ({
+        id: d.deviceId,
+        label: d.label
+      }))
+    )
   } catch (error) {
     console.error('[Dashboard] 加载摄像头设备失败:', error)
   }
@@ -140,9 +146,7 @@ const muzzleHeat = ref(0)
 const MAX_MUZZLE_HEAT = 100
 let heatTimer: number | null = null
 
-const heatPercent = computed(() =>
-  Math.max(0, Math.min(1, muzzleHeat.value / MAX_MUZZLE_HEAT))
-)
+const heatPercent = computed(() => Math.max(0, Math.min(1, muzzleHeat.value / MAX_MUZZLE_HEAT)))
 
 const ringColor = computed(() => {
   const t = heatPercent.value
@@ -160,7 +164,7 @@ function startHeatSimulation() {
   const start = performance.now()
   heatTimer = window.setInterval(() => {
     const t = (performance.now() - start) / 1000
-    muzzleHeat.value = ((Math.sin(t * Math.PI / 3) + 1) / 2) * MAX_MUZZLE_HEAT
+    muzzleHeat.value = ((Math.sin((t * Math.PI) / 3) + 1) / 2) * MAX_MUZZLE_HEAT
   }, 100)
 }
 
@@ -183,10 +187,10 @@ const selectedTeam = computed<'red' | 'blue' | null>(() => {
 async function getMediaStream(): Promise<MediaStream> {
   if (videoSource.value === 'camera') {
     videoStatus.value = '请求摄像头权限...'
-    
+
     // 使用用户选中的摄像头设备
     const deviceId = selectedCameraId.value
-    
+
     const constraints = {
       video: {
         deviceId: deviceId ? { exact: deviceId } : undefined,
@@ -195,16 +199,16 @@ async function getMediaStream(): Promise<MediaStream> {
       },
       audio: false
     }
-    
+
     console.log('[Dashboard] getUserMedia 约束:', constraints)
     const stream = await navigator.mediaDevices.getUserMedia(constraints)
-    
+
     // 检查获取到的实际约束
     const videoTrack = stream.getVideoTracks()[0]
     const settings = videoTrack.getSettings()
     console.log('[Dashboard] 实际摄像头设置:', settings)
     console.log('[Dashboard] Track 标签:', videoTrack.label)
-    
+
     return stream
   } else {
     throw new Error('视频文件模式暂不支持 WebRTC，请使用摄像头模式')
@@ -212,10 +216,16 @@ async function getMediaStream(): Promise<MediaStream> {
 }
 
 function cleanup() {
-  if (peer1) { peer1.destroy(); peer1 = null }
-  if (peer2) { peer2.destroy(); peer2 = null }
+  if (peer1) {
+    peer1.destroy()
+    peer1 = null
+  }
+  if (peer2) {
+    peer2.destroy()
+    peer2 = null
+  }
   if (localStream) {
-    localStream.getTracks().forEach(t => t.stop())
+    localStream.getTracks().forEach((t) => t.stop())
     localStream = null
   }
   if (videoEl.value) {
@@ -228,32 +238,38 @@ function cleanup() {
 
 async function startVideoFile() {
   if (!videoEl.value) throw new Error('Video 元素未找到')
-  
+
   // 清理旧状态
-  if (peer1) { peer1.destroy(); peer1 = null }
-  if (peer2) { peer2.destroy(); peer2 = null }
+  if (peer1) {
+    peer1.destroy()
+    peer1 = null
+  }
+  if (peer2) {
+    peer2.destroy()
+    peer2 = null
+  }
   if (localStream) {
-    localStream.getTracks().forEach(t => t.stop())
+    localStream.getTracks().forEach((t) => t.stop())
     localStream = null
   }
-  
+
   console.log('[Dashboard] 通过 IPC 读取视频文件:', videoFilePath.value)
   videoStatus.value = '加载视频文件...'
-  
+
   try {
     // 通过 IPC 读取文件
     const arrayBuffer = await window.api.readVideoFile(videoFilePath.value)
     const blob = new Blob([arrayBuffer], { type: 'video/mp4' })
     const blobUrl = URL.createObjectURL(blob)
-    
+
     console.log('[Dashboard] 创建 Blob URL:', blobUrl)
-    
+
     const video = videoEl.value
     video.srcObject = null
     video.src = blobUrl
     video.loop = true
     await video.play()
-    
+
     videoStatus.value = ''
     cameraStatus.value = '视频文件播放中'
     wasConnected.value = true // 标记已成功连接
@@ -266,7 +282,7 @@ async function startVideoFile() {
 async function connect() {
   if (isConnecting.value) return
   isConnecting.value = true
-  
+
   // 使用 queueMicrotask 让操作在微任务队列执行，UI 立即响应
   queueMicrotask(async () => {
     try {
@@ -276,63 +292,62 @@ async function connect() {
         isConnecting.value = false
         return
       }
-      
+
       // 摄像头使用 WebRTC
       cleanup()
       videoStatus.value = '请授权摄像头访问...'
-      
+
       // 强制 UI 更新后再请求权限
-      await new Promise(resolve => requestAnimationFrame(resolve))
-      
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+
       console.log('[Dashboard] 请求摄像头权限...')
       localStream = await getMediaStream()
       console.log('[Dashboard] 摄像头流获取成功, tracks:', localStream.getTracks().length)
-    
-    // 使用 WebRTC peer 处理流（异步非阻塞）
-    videoStatus.value = '建立 WebRTC 连接...'
-    
-    peer1 = new Peer({
-      initiator: true,
-      stream: localStream,
-      config: ICE_CONFIG,
-      trickle: false
-    })
 
-    peer2 = new Peer({
-      config: ICE_CONFIG,
-      trickle: false
-    })
+      // 使用 WebRTC peer 处理流（异步非阻塞）
+      videoStatus.value = '建立 WebRTC 连接...'
 
-    peer1.on('signal', (data: any) => {
-      console.log('[Dashboard] Peer1 发送信号')
-      peer2!.signal(data)
-    })
+      peer1 = new Peer({
+        initiator: true,
+        stream: localStream,
+        config: ICE_CONFIG,
+        trickle: false
+      })
 
-    peer2.on('signal', (data: any) => {
-      console.log('[Dashboard] Peer2 发送信号')
-      peer1!.signal(data)
-    })
+      peer2 = new Peer({
+        config: ICE_CONFIG,
+        trickle: false
+      })
 
-    peer2.on('stream', (remoteStream: MediaStream) => {
-      console.log('[Dashboard] Peer2 接收到流, tracks:', remoteStream.getTracks().length)
-      if (videoEl.value) {
-        videoEl.value.srcObject = remoteStream
-        videoStatus.value = ''
-        cameraStatus.value = '摄像头 WebRTC'
-        wasConnected.value = true // 标记已成功连接
-      }
-    })
+      peer1.on('signal', (data: any) => {
+        console.log('[Dashboard] Peer1 发送信号')
+        peer2!.signal(data)
+      })
 
-    peer1.on('error', (err: Error) => {
-      console.error('[Dashboard] Peer1 错误:', err)
-      videoStatus.value = '连接失败: ' + err.message
-    })
+      peer2.on('signal', (data: any) => {
+        console.log('[Dashboard] Peer2 发送信号')
+        peer1!.signal(data)
+      })
 
-    peer2.on('error', (err: Error) => {
-      console.error('[Dashboard] Peer2 错误:', err)
-      videoStatus.value = '连接失败: ' + err.message
-    })
-    
+      peer2.on('stream', (remoteStream: MediaStream) => {
+        console.log('[Dashboard] Peer2 接收到流, tracks:', remoteStream.getTracks().length)
+        if (videoEl.value) {
+          videoEl.value.srcObject = remoteStream
+          videoStatus.value = ''
+          cameraStatus.value = '摄像头 WebRTC'
+          wasConnected.value = true // 标记已成功连接
+        }
+      })
+
+      peer1.on('error', (err: Error) => {
+        console.error('[Dashboard] Peer1 错误:', err)
+        videoStatus.value = '连接失败: ' + err.message
+      })
+
+      peer2.on('error', (err: Error) => {
+        console.error('[Dashboard] Peer2 错误:', err)
+        videoStatus.value = '连接失败: ' + err.message
+      })
     } catch (error: any) {
       console.error('[Dashboard] 连接失败:', error)
       videoStatus.value = `错误: ${error.message}`
@@ -355,10 +370,10 @@ function handleKeyDown(event: KeyboardEvent) {
 // ==================== 生命周期 ====================
 onMounted(async () => {
   window.addEventListener('keydown', handleKeyDown)
-  
+
   // 加载摄像头设备列表
   await loadCameraDevices()
-  
+
   try {
     if (window.api?.getRobotTypes) {
       robotTypes.value = await window.api.getRobotTypes()
@@ -400,7 +415,7 @@ onDeactivated(() => {
   <div class="dashboard-root">
     <main class="video-stream-area">
       <video ref="videoEl" class="video-stream" autoplay playsinline muted></video>
-      
+
       <!-- 目标检测覆盖层 -->
       <DetectionOverlay
         :detections="detections"
@@ -408,7 +423,7 @@ onDeactivated(() => {
         :video-height="videoSize.height"
         :enabled="detectionEnabled"
       />
-      
+
       <div v-if="videoStatus" class="video-status-overlay">{{ videoStatus }}</div>
 
       <!-- 准星（带环形热量进度） -->
@@ -453,7 +468,7 @@ onDeactivated(() => {
           <span>相机:</span> <span class="value status-ok">{{ cameraStatus }}</span>
         </div>
         <div class="status-row">
-          <span>检测:</span> 
+          <span>检测:</span>
           <span class="value" :class="detectionEnabled ? 'status-ok' : ''">
             {{ detectionEnabled ? `运行中 (${detections.length})` : '关闭' }}
           </span>
@@ -481,7 +496,7 @@ onDeactivated(() => {
     <Transition name="modal-fade">
       <div v-if="isSettingsVisible" class="modal-backdrop" @click="isSettingsVisible = false">
         <div class="modal-content" style="width: 540px" @click.stop>
-          <button class="modal-close-btn" @click="isSettingsVisible = false" title="Close">
+          <button class="modal-close-btn" title="Close" @click="isSettingsVisible = false">
             ×
           </button>
           <h3>参数设置</h3>
@@ -491,34 +506,43 @@ onDeactivated(() => {
                 <label>视频源</label>
                 <div class="radio-group">
                   <label class="radio-item">
-                    <input type="radio" value="camera" v-model="videoSource" />
+                    <input type="radio" v-model="videoSource" value="camera" />
                     <span>本地摄像头</span>
                   </label>
                   <label class="radio-item">
-                    <input type="radio" value="file" v-model="videoSource" />
+                    <input type="radio" v-model="videoSource" value="file" />
                     <span>视频文件</span>
                   </label>
                 </div>
               </div>
-              <div class="form-item" v-if="videoSource === 'file'">
+              <div v-if="videoSource === 'file'" class="form-item">
                 <label for="video-file">视频文件路径</label>
-                <input id="video-file" type="text" v-model="videoFilePath" placeholder="例: e:\\video.mp4" />
+                <input
+                  id="video-file"
+                  v-model="videoFilePath"
+                  type="text"
+                  placeholder="例: e:\\video.mp4"
+                />
               </div>
-              <div class="form-item" v-if="videoSource === 'camera'">
+              <div v-if="videoSource === 'camera'" class="form-item">
                 <label for="camera-device">摄像头设备</label>
                 <select id="camera-device" v-model="selectedCameraId" class="select-box">
-                  <option v-for="device in cameraDevices" :key="device.deviceId" :value="device.deviceId">
+                  <option
+                    v-for="device in cameraDevices"
+                    :key="device.deviceId"
+                    :value="device.deviceId"
+                  >
                     {{ device.label || `摄像头 ${device.deviceId.slice(0, 8)}` }}
                   </option>
                 </select>
               </div>
               <div class="form-item">
                 <label for="ip">IP 地址</label>
-                <input id="ip" type="text" v-model="ipAddress" />
+                <input id="ip" v-model="ipAddress" type="text" />
               </div>
               <div class="form-item">
                 <label for="serial">图传串口</label>
-                <input id="serial" type="text" v-model="serialPort" />
+                <input id="serial" v-model="serialPort" type="text" />
               </div>
             </div>
             <div class="settings-column">
@@ -533,7 +557,9 @@ onDeactivated(() => {
             </div>
           </div>
           <div class="modal-actions">
-            <button class="modal-button-secondary" @click="() => window.api?.reload()">刷新界面</button>
+            <button class="modal-button-secondary" @click="() => window.api?.reload()">
+              刷新界面
+            </button>
             <button class="modal-button-primary" @click="connect">连接</button>
           </div>
         </div>
@@ -726,7 +752,7 @@ onDeactivated(() => {
   color: var(--ev-c-text-2);
 }
 
-.radio-item input[type="radio"] {
+.radio-item input[type='radio'] {
   cursor: pointer;
 }
 

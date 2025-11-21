@@ -1,6 +1,8 @@
-# 🦈 SharkClient
-
 <div align="center">
+
+<img src="resources/SHARK_pre.png" alt="SharkClient Logo" width="400"/>
+
+# 🦈 SharkClient
 
 **基于 Electron + Vue 3 的 RoboMaster 比赛客户端**
 
@@ -34,6 +36,7 @@ SharkClient 是一个为 RoboMaster 机器人比赛设计的自定义客户端�
 ### 核心功能
 
 #### 🎬 Dashboard (主界面)
+
 - WebRTC P2P 视频流 (支持摄像头/视频文件)
 - 实时目标检测覆盖层
 - 自定义准星和瞄准辅助
@@ -41,18 +44,21 @@ SharkClient 是一个为 RoboMaster 机器人比赛设计的自定义客户端�
 - 弹道计算器
 
 #### 🔍 AI 目标检测
+
 - **服务器端**: Python FastAPI + YOLOv12 (支持 CUDA/CPU)
 - **客户端绘制**: Canvas 高性能渲染
 - **智能颜色**: 自动红蓝队伍识别
 - **实时性**: 5 FPS 检测频率 (可调)
 
 #### ⚙️ Settings (设置)
+
 - 机器人型号选择 (动态加载 YAML)
 - 网络配置 (IP 地址)
 - 串口设置
 - F11 全屏快捷键开关
 
 #### 📡 Telemetry (遥测)
+
 - 实时数据流监控
 - 系统状态追踪
 
@@ -88,6 +94,7 @@ npm run dev
 ```
 
 应用会自动：
+
 - 启动 Electron 主窗口
 - 启动 Vite 热重载服务器
 - 如果配置了检测，启动 Python 后端
@@ -98,11 +105,11 @@ npm run dev
 
 ### 快捷键
 
-| 按键 | 功能 |
-|------|------|
-| `P` | 打开/关闭设置菜单 |
-| `C` | 连接/断开视频流 |
-| `D` | 开启/关闭目标检测 |
+| 按键  | 功能                      |
+| ----- | ------------------------- |
+| `P`   | 打开/关闭设置菜单         |
+| `C`   | 连接/断开视频流           |
+| `D`   | 开启/关闭目标检测         |
 | `F11` | 全屏切换 (需在设置中启用) |
 
 ### 基本操作流程
@@ -158,17 +165,20 @@ shark_client_vue/
 ### 技术栈
 
 **前端**
+
 - Vue 3 (Composition API)
 - TypeScript
 - Vite (构建工具)
 - Canvas API (绘图)
 
 **Electron**
+
 - electron-vite (开发构建)
 - electron-builder (打包)
 - contextBridge (安全 IPC)
 
 **后端 (可选)**
+
 - Python FastAPI
 - YOLOv12 / Ultralytics
 - OpenCV
@@ -179,22 +189,26 @@ shark_client_vue/
 ## 📦 构建与打包
 
 ### 开发模式
+
 ```bash
 npm run dev
 ```
 
 ### 类型检查
+
 ```bash
 npm run typecheck
 ```
 
 ### 代码格式化
+
 ```bash
 npm run format
 npm run lint
 ```
 
 ### 生产构建
+
 ```bash
 # 构建所有平台
 npm run build
@@ -219,6 +233,7 @@ SharkClient 支持集成 RM2025 视觉识别系统进行实时目标检测。
 ### 两种运行模式
 
 #### 🧪 测试模式 (推荐新手)
+
 无需模型文件，返回模拟检测结果：
 
 ```bash
@@ -230,6 +245,7 @@ npm run dev
 ```
 
 #### 🚀 完整模式 (生产环境)
+
 使用真实 YOLOv12 模型：
 
 ```bash
@@ -241,7 +257,8 @@ pip install -r requirements.txt
 # 将 'server/test_server.py' 改为 'server/api_server.py'
 ```
 
-**详细文档**: 
+**详细文档**:
+
 - [快速开始 - QUICKSTART.md](./QUICKSTART.md)
 - [完整集成指南 - DETECTION_INTEGRATION.md](./DETECTION_INTEGRATION.md)
 
@@ -249,11 +266,11 @@ pip install -r requirements.txt
 
 ## 📚 文档
 
-| 文档 | 说明 |
-|------|------|
-| [QUICKSTART.md](./QUICKSTART.md) | 快速上手目标检测功能 |
-| [DETECTION_INTEGRATION.md](./DETECTION_INTEGRATION.md) | 完整的检测系统集成指南 |
-| [.github/copilot-instructions.md](./.github/copilot-instructions.md) | AI 代码助手开发规范 |
+| 文档                                                                 | 说明                   |
+| -------------------------------------------------------------------- | ---------------------- |
+| [QUICKSTART.md](./QUICKSTART.md)                                     | 快速上手目标检测功能   |
+| [DETECTION_INTEGRATION.md](./DETECTION_INTEGRATION.md)               | 完整的检测系统集成指南 |
+| [.github/copilot-instructions.md](./.github/copilot-instructions.md) | AI 代码助手开发规范    |
 
 ---
 
@@ -263,6 +280,7 @@ pip install -r requirements.txt
 <summary><b>Q: 视频流连接失败？</b></summary>
 
 **A**: 检查以下几点：
+
 1. 确认摄像头权限已授予
 2. 检查 IP 地址配置是否正确
 3. 查看浏览器控制台 (F12) 错误信息
@@ -272,7 +290,8 @@ pip install -r requirements.txt
 <details>
 <summary><b>Q: 检测服务启动失败？</b></summary>
 
-**A**: 
+**A**:
+
 1. 确认 Python 环境已安装依赖
 2. 检查端口 8000 是否被占用:
    ```powershell
@@ -284,27 +303,31 @@ pip install -r requirements.txt
    cd /path/to/RM2025-Radar-Algorithm
    python server/test_server.py
    ```
-</details>
+   </details>
 
 <details>
 <summary><b>Q: 检测框模糊不清晰？</b></summary>
 
 **A**: 已修复！最新版本使用动态 Canvas 分辨率适配，支持高 DPI 显示器。确保更新到最新代码。
+
 </details>
 
 <details>
 <summary><b>Q: 如何在 CPU 上运行检测？</b></summary>
 
-**A**: 
+**A**:
+
 - **测试模式**: 默认 CPU 运行，无需配置
 - **完整模式**: 需要 `.pt` 格式的 PyTorch 模型 (当前 `.engine` 文件仅支持 CUDA)
-  
+
 修改 `RM2025-Radar-Algorithm/config/params.yaml`:
+
 ```yaml
-device: "cpu"
+device: 'cpu'
 car_detector:
-  weights_path: "weights/car_v1.5.pt"  # 需要 PyTorch 格式
+  weights_path: 'weights/car_v1.5.pt' # 需要 PyTorch 格式
 ```
+
 </details>
 
 ---

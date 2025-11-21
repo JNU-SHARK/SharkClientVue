@@ -62,17 +62,17 @@ const PYTHON_SERVER_PORT = 8000 // FastAPI 默认端口
 function startPythonServer(): void {
   // Python 项目路径 - 使用绝对路径
   const pythonProjectPath = 'e:\\desktop\\WebVision\\RM2025-Radar-Algorithm'
-  
+
   console.log('[Main] 启动 Python 检测服务器 (FastAPI)...')
   console.log('[Main] Python 项目路径:', pythonProjectPath)
   console.log('[Main] 工作目录存在:', require('fs').existsSync(pythonProjectPath))
-  
+
   try {
     // 使用 test_server.py 测试服务器（不依赖复杂模型）
     const serverPath = join(pythonProjectPath, 'server/test_server.py')
     console.log('[Main] 服务器文件:', serverPath)
     console.log('[Main] 服务器文件存在:', require('fs').existsSync(serverPath))
-    
+
     // 使用完整的 python 路径或通过 shell 执行
     pythonProcess = spawn('python', ['server/test_server.py'], {
       cwd: pythonProjectPath,
@@ -113,7 +113,25 @@ function startPythonServer(): void {
 function stopPythonServer(): void {
   if (pythonProcess) {
     console.log('[Main] 停止 Python 检测服务器...')
-    pythonProcess.kill()
+    
+    // Windows 上使用 taskkill 强制终止进程树
+    if (process.platform === 'win32' && pythonProcess.pid) {
+      try {
+        // 使用 taskkill /F /T 终止进程及其所有子进程
+        spawn('taskkill', ['/pid', pythonProcess.pid.toString(), '/T', '/F'], {
+          shell: true
+        })
+        console.log('[Main] 已发送 taskkill 命令终止 PID:', pythonProcess.pid)
+      } catch (error) {
+        console.error('[Main] taskkill 失败:', error)
+        // 回退到普通 kill
+        pythonProcess.kill('SIGTERM')
+      }
+    } else {
+      // 非 Windows 平台使用标准 kill
+      pythonProcess.kill('SIGTERM')
+    }
+    
     pythonProcess = null
   }
 }
@@ -233,7 +251,7 @@ function createWindow(): void {
     if (!pythonProcess) {
       startPythonServer()
       // 等待服务器启动
-      await new Promise(resolve => setTimeout(resolve, 3000))
+      await new Promise((resolve) => setTimeout(resolve, 3000))
       return { success: true, port: PYTHON_SERVER_PORT }
     }
     return { success: true, port: PYTHON_SERVER_PORT, message: '服务已在运行' }

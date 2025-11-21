@@ -31,23 +31,24 @@
     <!-- 相对路径引用 LOGO 文件 -->
     <img src="./SHARK_pre.png" alt="Loading..." />
     <div class="permission-hint">正在初始化摄像头权限...</div>
-    
+
     <script>
       // 在闪屏阶段预请求摄像头权限
-      (async () => {
+      ;(async () => {
         try {
           console.log('[Splash] 预请求摄像头权限...')
-          const stream = await navigator.mediaDevices.getUserMedia({ 
-            video: true, 
-            audio: false 
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: false
           })
           console.log('[Splash] 摄像头权限已授予')
           // 立即停止流，只是为了获取权限
-          stream.getTracks().forEach(track => track.stop())
+          stream.getTracks().forEach((track) => track.stop())
           document.querySelector('.permission-hint').textContent = '初始化完成'
         } catch (error) {
           console.warn('[Splash] 摄像头权限请求失败:', error)
-          document.querySelector('.permission-hint').textContent = '摄像头权限未授权（可稍后在应用中授权）'
+          document.querySelector('.permission-hint').textContent =
+            '摄像头权限未授权（可稍后在应用中授权）'
         }
       })()
     </script>

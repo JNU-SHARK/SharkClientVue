@@ -3,7 +3,19 @@ import { ref, reactive, onMounted, onUnmounted, computed, onActivated, onDeactiv
 import HudPanel from '../components/HudPanel.vue'
 
 type Team = 'red' | 'blue'
-type Robot = { id: string; team: Team; x: number; y: number; hp: number }
+type Robot = { 
+  id: string
+  team: Team
+  x: number
+  y: number
+  hp: number
+  // 渲染位置（用于插值）
+  renderX?: number
+  renderY?: number
+  // 目标位置（实际逻辑位置）
+  targetX?: number
+  targetY?: number
+}
 
 const mapPanel = ref<HTMLDivElement | null>(null)
 const canvas = ref<HTMLCanvasElement | null>(null)
@@ -23,6 +35,9 @@ const draggingCornerIndex = ref<number | null>(null)
 // --- 结束 ---
 
 const mapImage = ref<HTMLImageElement | null>(null)
+
+// 插值参数：控制移动平滑度（0-1，越小越平滑但有延迟）
+const LERP_FACTOR = 0.15
 
 const robots = reactive<Robot[]>([])
 const selectedId = ref<string | null>(null)
@@ -49,25 +64,35 @@ function initSampleRobots() {
 
   // Red Team
   ids.forEach((id) => {
+    const initX = Math.random() * (rangeX / 2) + minX
+    const initY = Math.random() * rangeY + minY
     robots.push({
       id: `R${id}`,
       team: 'red',
-      // --- 修改: 在边界内随机生成 ---
-      x: Math.random() * (rangeX / 2) + minX,
-      y: Math.random() * rangeY + minY,
-      // --- 结束 ---
+      x: initX,
+      y: initY,
+      // 初始化渲染位置与实际位置相同
+      renderX: initX,
+      renderY: initY,
+      targetX: initX,
+      targetY: initY,
       hp: Math.floor(60 + Math.random() * 40)
     })
   })
   // Blue Team
   ids.forEach((id) => {
+    const initX = Math.random() * (rangeX / 2) + (minX + rangeX / 2)
+    const initY = Math.random() * rangeY + minY
     robots.push({
       id: `B${id}`,
       team: 'blue',
-      // --- 修改: 在边界内随机生成 ---
-      x: Math.random() * (rangeX / 2) + (minX + rangeX / 2),
-      y: Math.random() * rangeY + minY,
-      // --- 结束 ---
+      x: initX,
+      y: initY,
+      // 初始化渲染位置与实际位置相同
+      renderX: initX,
+      renderY: initY,
+      targetX: initX,
+      targetY: initY,
       hp: Math.floor(60 + Math.random() * 40)
     })
   })
@@ -83,10 +108,19 @@ function simulateStep() {
   // --- 结束 ---
 
   for (const r of robots) {
-    // --- 修改: 限制在边界内移动 ---
-    r.x = Math.max(minX, Math.min(maxX, r.x + (Math.random() - 0.5) * 3))
-    r.y = Math.max(minY, Math.min(maxY, r.y + (Math.random() - 0.5) * 3))
-    // --- 结束 ---
+    // 更新目标位置（逻辑位置）
+    const newX = Math.max(minX, Math.min(maxX, r.x + (Math.random() - 0.5) * 3))
+    const newY = Math.max(minY, Math.min(maxY, r.y + (Math.random() - 0.5) * 3))
+    
+    r.x = newX
+    r.y = newY
+    r.targetX = newX
+    r.targetY = newY
+    
+    // 初始化渲染位置（如果未设置）
+    if (r.renderX === undefined) r.renderX = newX
+    if (r.renderY === undefined) r.renderY = newY
+    
     r.hp = Math.max(0, Math.min(100, r.hp + Math.floor((Math.random() - 0.52) * 2)))
   }
 }
@@ -187,10 +221,20 @@ const draw = () => {
     }
     // --- 结束 ---
 
+    // 更新机器人插值位置（在每一帧中平滑移动）
+    robots.forEach((robot) => {
+      if (robot.targetX !== undefined && robot.targetY !== undefined) {
+        // 线性插值（lerp）：renderPos = renderPos + (targetPos - renderPos) * factor
+        robot.renderX = robot.renderX! + (robot.targetX - robot.renderX!) * LERP_FACTOR
+        robot.renderY = robot.renderY! + (robot.targetY - robot.renderY!) * LERP_FACTOR
+      }
+    })
+
     // Draw robots
     robots.forEach((robot) => {
-      const px = (robot.x / 100) * width
-      const py = (robot.y / 100) * height
+      // 使用插值后的渲染位置
+      const px = ((robot.renderX ?? robot.x) / 100) * width
+      const py = ((robot.renderY ?? robot.y) / 100) * height
       const isSelected = selectedId.value === robot.id
       const radius = isSelected ? 8 : 6
 

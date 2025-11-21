@@ -21,20 +21,20 @@ const canvasRef = ref<HTMLCanvasElement | null>(null)
 
 // 队伍颜色映射（优先使用队伍信息）
 const TEAM_COLORS: Record<string, string> = {
-  'red': '#ff3333',        // 红队 - 亮红色
-  'blue': '#3399ff',       // 蓝队 - 亮蓝色
-  'neutral': '#ffcc00'     // 中立 - 金色
+  red: '#ff3333', // 红队 - 亮红色
+  blue: '#3399ff', // 蓝队 - 亮蓝色
+  neutral: '#ffcc00' // 中立 - 金色
 }
 
 // 类别颜色映射（回退方案）
 const CLASS_COLORS: Record<string, string> = {
-  'armor': '#00ff00',      // 绿色 - 装甲板
-  'red_armor': '#ff3333',  // 红色装甲
-  'blue_armor': '#3399ff', // 蓝色装甲
-  'car': '#ffcc00',        // 金色 - 车辆
-  'robot': '#ff00ff',      // 紫色 - 机器人
-  'base': '#00ffff',       // 青色 - 基地
-  'default': '#ffffff'     // 白色 - 默认
+  armor: '#00ff00', // 绿色 - 装甲板
+  red_armor: '#ff3333', // 红色装甲
+  blue_armor: '#3399ff', // 蓝色装甲
+  car: '#ffcc00', // 金色 - 车辆
+  robot: '#ff00ff', // 紫色 - 机器人
+  base: '#00ffff', // 青色 - 基地
+  default: '#ffffff' // 白色 - 默认
 }
 
 // 获取检测框颜色
@@ -71,7 +71,9 @@ function updateCanvasSize() {
     ctx.scale(dpr, dpr)
   }
 
-  console.log(`[DetectionOverlay] Canvas 尺寸更新: ${canvas.width}x${canvas.height} (显示: ${displayWidth}x${displayHeight}, DPR: ${dpr})`)
+  console.log(
+    `[DetectionOverlay] Canvas 尺寸更新: ${canvas.width}x${canvas.height} (显示: ${displayWidth}x${displayHeight}, DPR: ${dpr})`
+  )
 }
 
 function drawDetections() {
@@ -103,7 +105,7 @@ function drawDetections() {
     const y1 = y1_orig * scaleY
     const x2 = x2_orig * scaleX
     const y2 = y2_orig * scaleY
-    
+
     const color = getColor(det)
     const boxWidth = x2 - x1
     const boxHeight = y2 - y1
@@ -202,7 +204,7 @@ watch(
 onMounted(() => {
   updateCanvasSize()
   drawDetections()
-  
+
   // 监听窗口大小变化
   window.addEventListener('resize', () => {
     updateCanvasSize()
@@ -221,10 +223,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <canvas
-    ref="canvasRef"
-    class="detection-overlay"
-  />
+  <canvas ref="canvasRef" class="detection-overlay" />
 </template>
 
 <style scoped>
