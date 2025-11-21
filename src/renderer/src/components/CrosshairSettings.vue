@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, onMounted } from 'vue'
+import CustomSelect, { type SelectOption } from './CustomSelect.vue'
 
 export interface CrosshairConfig {
   // 准星样式
@@ -23,6 +24,11 @@ export interface CrosshairConfig {
   opacity: number
 }
 
+interface CrosshairPreset {
+  name: string
+  config: Partial<CrosshairConfig>
+}
+
 interface Props {
   modelValue: CrosshairConfig
 }
@@ -39,6 +45,13 @@ const config = computed({
   set: (value) => emit('update:modelValue', value)
 })
 
+// 自定义预设名称输入
+const customPresetName = ref('')
+const showSaveDialog = ref(false)
+
+// 用户自定义预设
+const customPresets = ref<CrosshairPreset[]>([])
+
 // 预设颜色
 const colorPresets = [
   { name: '绿色', value: '#00ff0d' },
@@ -49,8 +62,8 @@ const colorPresets = [
   { name: '粉色', value: '#ff00ff' }
 ]
 
-// 预设配置
-const presets = [
+// 默认预设配置
+const defaultPresets: CrosshairPreset[] = [
   {
     name: 'CS经典',
     config: {
@@ -107,13 +120,80 @@ const presets = [
   }
 ]
 
-function applyPreset(preset: (typeof presets)[0]) {
+// 加载自定义预设
+async function loadCustomPresets(): Promise<void> {
+  try {
+    const presets = await window.api.getCrosshairPresets()
+    customPresets.value = presets as CrosshairPreset[]
+  } catch (error) {
+    console.error('加载自定义准星预设失败:', error)
+  }
+}
+
+// 保存当前配置为预设
+function saveCurrentAsPreset(): void {
+  showSaveDialog.value = true
+}
+
+// 确认保存预设
+async function confirmSavePreset(): Promise<void> {
+  if (!customPresetName.value.trim()) {
+    alert('请输入预设名称')
+    return
+  }
+
+  const preset: CrosshairPreset = {
+    name: customPresetName.value.trim(),
+    config: { ...config.value }
+  }
+
+  try {
+    window.api.saveCrosshairPreset(preset)
+    await loadCustomPresets()
+    customPresetName.value = ''
+    showSaveDialog.value = false
+    console.log('准星预设保存成功:', preset.name)
+  } catch (error) {
+    console.error('保存准星预设失败:', error)
+    alert('保存失败，请重试')
+  }
+}
+
+// 删除自定义预设
+async function deletePreset(presetName: string): Promise<void> {
+  if (confirm(`确定删除预设"${presetName}"吗？`)) {
+    try {
+      window.api.deleteCrosshairPreset(presetName)
+      await loadCustomPresets()
+      console.log('预设删除成功:', presetName)
+    } catch (error) {
+      console.error('删除预设失败:', error)
+    }
+  }
+}
+
+// 应用预设
+function applyPreset(preset: CrosshairPreset): void {
   config.value = { ...config.value, ...preset.config } as CrosshairConfig
 }
 
-function updateConfig<K extends keyof CrosshairConfig>(key: K, value: CrosshairConfig[K]) {
+function updateConfig<K extends keyof CrosshairConfig>(key: K, value: CrosshairConfig[K]): void {
   config.value = { ...config.value, [key]: value }
 }
+
+// 组件挂载时加载预设
+onMounted(() => {
+  loadCustomPresets()
+})
+
+// 准星样式选项
+const styleOptions: SelectOption[] = [
+  { label: '十字', value: 'cross' },
+  { label: 'T型', value: 't-shape' },
+  { label: '点状', value: 'dot' },
+  { label: '圆形', value: 'circle' },
+  { label: '方形', value: 'square' }
+]
 </script>
 
 <template>
@@ -169,13 +249,29 @@ function updateConfig<K extends keyof CrosshairConfig>(key: K, value: CrosshairC
       <div class="form-group">
         <label>快速预设</label>
         <div class="preset-buttons">
+          <!-- 默认预设 -->
           <button
-            v-for="preset in presets"
+            v-for="preset in defaultPresets"
             :key="preset.name"
-            @click="applyPreset(preset)"
             class="preset-btn"
+            @click="applyPreset(preset)"
           >
             {{ preset.name }}
+          </button>
+          <!-- 自定义预设 -->
+          <button
+            v-for="preset in customPresets"
+            :key="preset.name"
+            class="preset-btn custom"
+            @click="applyPreset(preset)"
+            :title="preset.name"
+          >
+            {{ preset.name }}
+            <span class="delete-btn" @click.stop="deletePreset(preset.name)">×</span>
+          </button>
+          <!-- 保存按钮 -->
+          <button class="preset-btn save-btn" @click="saveCurrentAsPreset" title="保存当前配置">
+            + 保存
           </button>
         </div>
       </div>
@@ -183,13 +279,7 @@ function updateConfig<K extends keyof CrosshairConfig>(key: K, value: CrosshairC
       <!-- 准星样式 -->
       <div class="form-group">
         <label>准星样式</label>
-        <select v-model="config.style" class="form-select">
-          <option value="cross">十字</option>
-          <option value="t-shape">T型</option>
-          <option value="dot">点状</option>
-          <option value="circle">圆形</option>
-          <option value="square">方形</option>
-        </select>
+        <CustomSelect v-model="config.style" :options="styleOptions" />
       </div>
 
       <!-- 颜色 -->
@@ -229,7 +319,7 @@ function updateConfig<K extends keyof CrosshairConfig>(key: K, value: CrosshairC
         />
       </div>
 
-      <div class="form-group" v-if="config.style === 'cross' || config.style === 't-shape'">
+      <div v-if="config.style !== 'dot'" class="form-group">
         <label>粗细: {{ config.thickness }}</label>
         <input
           type="range"
@@ -318,6 +408,24 @@ function updateConfig<K extends keyof CrosshairConfig>(key: K, value: CrosshairC
           step="0.05"
           class="slider"
         />
+      </div>
+    </div>
+
+    <!-- 保存对话框 -->
+    <div v-if="showSaveDialog" class="save-dialog-overlay" @click="showSaveDialog = false">
+      <div class="save-dialog" @click.stop>
+        <h3>保存准星预设</h3>
+        <input
+          v-model="customPresetName"
+          type="text"
+          placeholder="输入预设名称..."
+          class="preset-name-input"
+          @keyup.enter="confirmSavePreset"
+        />
+        <div class="dialog-actions">
+          <button class="dialog-btn cancel" @click="showSaveDialog = false">取消</button>
+          <button class="dialog-btn confirm" @click="confirmSavePreset">保存</button>
+        </div>
       </div>
     </div>
   </div>
@@ -482,12 +590,7 @@ function updateConfig<K extends keyof CrosshairConfig>(key: K, value: CrosshairC
 
 .form-select {
   width: 100%;
-  padding: 8px 12px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 4px;
-  color: white;
-  font-size: 13px;
+  /* 其他样式继承自全局 select 样式 */
 }
 
 .slider {
@@ -586,11 +689,164 @@ function updateConfig<K extends keyof CrosshairConfig>(key: K, value: CrosshairC
   font-size: 12px;
   cursor: pointer;
   transition: all 0.2s;
+  position: relative;
 }
 
 .preset-btn:hover {
   background: rgba(255, 255, 255, 0.15);
   border-color: rgba(255, 255, 255, 0.3);
   color: white;
+}
+
+.preset-btn.custom {
+  background: rgba(59, 130, 246, 0.1);
+  border-color: rgba(59, 130, 246, 0.3);
+  padding-right: 28px;
+}
+
+.preset-btn.custom:hover {
+  background: rgba(59, 130, 246, 0.2);
+  border-color: rgba(59, 130, 246, 0.5);
+}
+
+.preset-btn.save-btn {
+  background: rgba(34, 197, 94, 0.1);
+  border-color: rgba(34, 197, 94, 0.3);
+  color: rgba(34, 197, 94, 1);
+}
+
+.preset-btn.save-btn:hover {
+  background: rgba(34, 197, 94, 0.2);
+  border-color: rgba(34, 197, 94, 0.5);
+}
+
+.delete-btn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(239, 68, 68, 0.8);
+  border-radius: 3px;
+  font-size: 14px;
+  line-height: 1;
+  color: white;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.preset-btn.custom:hover .delete-btn {
+  opacity: 1;
+}
+
+.delete-btn:hover {
+  background: rgba(239, 68, 68, 1);
+}
+
+/* 保存对话框 */
+.save-dialog-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10000;
+  animation: fadeIn 0.2s ease;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.save-dialog {
+  background: var(--color-background-soft);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  padding: 24px;
+  min-width: 320px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+  animation: slideIn 0.3s ease;
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateY(-20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.save-dialog h3 {
+  margin: 0 0 16px 0;
+  color: var(--color-heading);
+  font-size: 16px;
+}
+
+.preset-name-input {
+  width: 100%;
+  padding: 10px 14px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  color: var(--color-text);
+  font-size: 14px;
+  margin-bottom: 16px;
+  outline: none;
+  transition: all 0.2s;
+}
+
+.preset-name-input:focus {
+  border-color: var(--color-accent);
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+}
+
+.dialog-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+}
+
+.dialog-btn {
+  padding: 8px 20px;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.dialog-btn.cancel {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--color-text);
+}
+
+.dialog-btn.cancel:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.dialog-btn.confirm {
+  background: var(--color-accent);
+  color: white;
+}
+
+.dialog-btn.confirm:hover {
+  background: var(--color-accent-hover);
 }
 </style>

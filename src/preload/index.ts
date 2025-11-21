@@ -29,6 +29,14 @@ const api: RobotAPI = {
     ipcRenderer.send('set-boundary-corners', corners),
   // --- 结束 ---
 
+  // --- 准星配置持久化 API ---
+  getCrosshairPresets: () => ipcRenderer.invoke('get-crosshair-presets'),
+  saveCrosshairPreset: (preset: { name: string; config: Record<string, unknown> }) =>
+    ipcRenderer.send('save-crosshair-preset', preset),
+  deleteCrosshairPreset: (presetName: string) =>
+    ipcRenderer.send('delete-crosshair-preset', presetName),
+  // --- 结束 ---
+
   // --- 新增: 获取应用信息的方法 ---
   getAppInfo: () => ipcRenderer.invoke('get-app-info'),
 

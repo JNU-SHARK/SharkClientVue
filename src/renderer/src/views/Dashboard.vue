@@ -6,6 +6,7 @@ import Peer from 'simple-peer'
 import HudPanel from '../components/HudPanel.vue'
 import DetectionOverlay, { type Detection } from '../components/DetectionOverlay.vue'
 import CrosshairSettings, { type CrosshairConfig } from '../components/CrosshairSettings.vue'
+import CustomSelect, { type SelectOption } from '../components/CustomSelect.vue'
 
 // ==================== 状态管理 ====================
 const isSettingsVisible = ref(false)
@@ -391,6 +392,21 @@ function handleReload() {
 }
 
 // ==================== 生命周期 ====================
+// ==================== 下拉框选项 ====================
+const cameraOptions = computed<SelectOption[]>(() => {
+  return cameraDevices.value.map((device) => ({
+    label: device.label || `摄像头 ${device.deviceId.slice(0, 8)}`,
+    value: device.deviceId
+  }))
+})
+
+const robotOptions = computed<SelectOption[]>(() => {
+  return robotTypes.value.map((robot) => ({
+    label: robot,
+    value: robot
+  }))
+})
+
 onMounted(async () => {
   window.addEventListener('keydown', handleKeyDown)
 
@@ -591,15 +607,11 @@ onDeactivated(() => {
               </div>
               <div v-if="videoSource === 'camera'" class="form-item">
                 <label for="camera-device">摄像头设备</label>
-                <select id="camera-device" v-model="selectedCameraId" class="select-box">
-                  <option
-                    v-for="device in cameraDevices"
-                    :key="device.deviceId"
-                    :value="device.deviceId"
-                  >
-                    {{ device.label || `摄像头 ${device.deviceId.slice(0, 8)}` }}
-                  </option>
-                </select>
+                <CustomSelect
+                  v-model="selectedCameraId"
+                  :options="cameraOptions"
+                  placeholder="选择摄像头..."
+                />
               </div>
               <div class="form-item">
                 <label for="ip">IP 地址</label>
@@ -613,11 +625,7 @@ onDeactivated(() => {
             <div class="settings-column">
               <div class="form-item">
                 <label for="robot-type">机器人类型</label>
-                <select id="robot-type" v-model="selectedRobot" class="select-box">
-                  <option v-for="robot in robotTypes" :key="robot" :value="robot">
-                    {{ robot }}
-                  </option>
-                </select>
+                <CustomSelect v-model="selectedRobot" :options="robotOptions" placeholder="选择机器人..." />
               </div>
             </div>
           </div>
@@ -868,8 +876,7 @@ onDeactivated(() => {
   color: rgba(255, 255, 255, 0.6);
   font-size: 13px;
 }
-.form-item input,
-.select-box {
+.form-item input {
   padding: 8px 10px;
   background: rgba(0, 0, 0, 0.25);
   border: 1px solid rgba(255, 255, 255, 0.04);

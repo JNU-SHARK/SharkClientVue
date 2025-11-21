@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, reactive, onMounted, watch } from 'vue'
+import { ref, reactive, onMounted, watch, computed } from 'vue'
+import CustomSelect, { type SelectOption } from '../components/CustomSelect.vue'
 
 // --- 类型定义 ---
 type FrameType = 'CAN_STANDARD' | 'CAN_EXTENDED' | 'FDCAN_STANDARD' | 'FDCAN_EXTENDED'
@@ -21,6 +22,14 @@ const DLC_TO_LENGTH = [0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 32, 48, 64]
 const defaultMessages: CanMessage[] = [
   { frequency: 1000, dataLength: 8, frameCount: 1, frameType: 'CAN_EXTENDED' },
   { frequency: 500, dataLength: 8, frameCount: 4, frameType: 'CAN_EXTENDED' }
+]
+
+// 帧类型选项
+const frameTypeOptions: SelectOption[] = [
+  { label: 'CAN 标准帧', value: 'CAN_STANDARD' },
+  { label: 'CAN 扩展帧', value: 'CAN_EXTENDED' },
+  { label: 'CAN FD 标准帧', value: 'FDCAN_STANDARD' },
+  { label: 'CAN FD 扩展帧', value: 'FDCAN_EXTENDED' }
 ]
 
 // --- 响应式状态 ---
@@ -487,12 +496,7 @@ onMounted(() => {
                       <input v-model.number="message.frameCount" type="number" min="1" step="1" />
                     </td>
                     <td>
-                      <select v-model="message.frameType">
-                        <option value="CAN_STANDARD">CAN 标准帧</option>
-                        <option value="CAN_EXTENDED">CAN 扩展帧</option>
-                        <option value="FDCAN_STANDARD">CAN FD 标准帧</option>
-                        <option value="FDCAN_EXTENDED">CAN FD 扩展帧</option>
-                      </select>
+                      <CustomSelect v-model="message.frameType" :options="frameTypeOptions" />
                     </td>
                     <td class="action-buttons">
                       <button class="icon-btn" title="模拟" @click="visualizeMessage(message)">
@@ -770,8 +774,7 @@ td {
 }
 
 /* 表单元素 */
-input[type='number'],
-select {
+input[type='number'] {
   padding: 8px 10px;
   background: rgba(0, 0, 0, 0.25);
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -785,14 +788,9 @@ label {
   font-size: 13px;
 }
 
+/* select 使用全局样式，仅设置宽度 */
 select {
-  -webkit-appearance: none;
-  appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
-  background-position: right 0.5rem center;
-  background-repeat: no-repeat;
-  background-size: 1.5em 1.5em;
-  padding-right: 2.5rem;
+  width: 100%;
 }
 
 button {

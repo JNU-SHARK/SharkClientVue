@@ -280,6 +280,30 @@ function createWindow(): void {
   })
   // --- 结束 ---
 
+  // --- 准星配置持久化 IPC ---
+  ipcMain.handle('get-crosshair-presets', () => {
+    const settings = readSettings()
+    return settings.crosshairPresets || []
+  })
+  ipcMain.on('save-crosshair-preset', (_event, preset) => {
+    const settings = readSettings()
+    if (!Array.isArray(settings.crosshairPresets)) {
+      settings.crosshairPresets = []
+    }
+    ;(settings.crosshairPresets as Array<unknown>).push(preset)
+    writeSettings(settings)
+  })
+  ipcMain.on('delete-crosshair-preset', (_event, presetName: string) => {
+    const settings = readSettings()
+    if (Array.isArray(settings.crosshairPresets)) {
+      settings.crosshairPresets = (settings.crosshairPresets as Array<{ name: string }>).filter(
+        (p) => p.name !== presetName
+      )
+      writeSettings(settings)
+    }
+  })
+  // --- 结束 ---
+
   // --- 新增: 监听来自 Worker 的消息 ---
   ipcMain.on('log-worker-message', (_event, message: string) => {
     console.log('[From Worker via Renderer]:', message)

@@ -55,6 +55,67 @@
   background: transparent;
 }
 
+/* --- Custom Select/Dropdown Styles --- */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-color: rgba(255, 255, 255, 0.05);
+  background-image: url('data:image/svg+xml;charset=UTF-8,<svg width="12" height="8" viewBox="0 0 12 8" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M1 1L6 6L11 1" stroke="%23ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 12px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  color: var(--color-text);
+  padding: 10px 36px 10px 14px;
+  font-size: 14px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  outline: none;
+}
+
+select:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+select:focus {
+  background-color: rgba(255, 255, 255, 0.1);
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+}
+
+select:active {
+  background-color: rgba(255, 255, 255, 0.12);
+}
+
+/* Firefox specific - 隐藏默认箭头 */
+select::-ms-expand {
+  display: none;
+}
+
+/* Option 样式 */
+select option {
+  background-color: var(--color-background-soft);
+  color: var(--color-text);
+  padding: 10px;
+}
+
+select option:hover,
+select option:focus {
+  background-color: var(--color-accent);
+  color: white;
+}
+
+/* 禁用状态 */
+select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  background-color: rgba(255, 255, 255, 0.02);
+}
+
 body {
   min-height: 100vh;
   color: var(--color-text);

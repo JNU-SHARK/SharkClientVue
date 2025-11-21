@@ -19,6 +19,12 @@ export interface RobotAPI {
   setBoundaryCorners: (corners: { x: number; y: number }[]) => void
   // --- 结束 ---
 
+  // --- 准星配置持久化 API ---
+  getCrosshairPresets: () => Promise<Array<{ name: string; config: Record<string, unknown> }>>
+  saveCrosshairPreset: (preset: { name: string; config: Record<string, unknown> }) => void
+  deleteCrosshairPreset: (presetName: string) => void
+  // --- 结束 ---
+
   getAppInfo: () => Promise<{ name: string; version: string }>
   getRobotTypes: () => Promise<string[]>
   setF11Shortcut: (enabled: boolean) => void
