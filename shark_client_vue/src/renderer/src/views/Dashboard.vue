@@ -2,33 +2,148 @@
 import { ref, onMounted, onUnmounted, watch, computed, onActivated, onDeactivated } from 'vue'
 import Peer from 'simple-peer'
 import HudPanel from '../components/HudPanel.vue'
+import DetectionOverlay, { type Detection } from '../components/DetectionOverlay.vue'
 
+// ==================== 状态管理 ====================
 const isSettingsVisible = ref(false)
 const ipAddress = ref('192.168.1.10')
 const serialPort = ref('COM3')
-const isF11Enabled = ref(false)
 const robotTypes = ref<string[]>([])
 const selectedRobot = ref('')
 const videoEl = ref<HTMLVideoElement | null>(null)
-const videoStatus = ref('正在初始化...')
-const cameraStatus = ref('初始化...')
-const hintText = ref('按 P 键打开设置 | 按 C 键连接')
+const videoStatus = ref('按 P 键打开菜单，选择视频源后连接')
+const cameraStatus = ref('未连接')
+const videoSource = ref<'camera' | 'file'>('camera')
+const videoFilePath = ref('e:\\download\\QQ20251121-132437.mp4')
+const cameraDevices = ref<MediaDeviceInfo[]>([])
+const selectedCameraId = ref<string>('')
 
-// --- WebRTC State ---
 let localStream: MediaStream | null = null
 let peer1: Peer.Instance | null = null
 let peer2: Peer.Instance | null = null
+const isConnecting = ref(false)
+const wasConnected = ref(false) // 追踪是否曾经连接过
 
-// --- 模拟：枪口热量（用于显示环形进度条） ---
+const ICE_CONFIG: RTCConfiguration = { iceServers: [] }
+
+// ==================== 目标检测相关 ====================
+const detectionEnabled = ref(false)
+const detections = ref<Detection[]>([])
+const videoSize = ref({ width: 1280, height: 720 })
+const detectionServerStatus = ref<'stopped' | 'starting' | 'running' | 'error'>('stopped')
+let detectionInterval: number | null = null
+
+async function toggleDetection() {
+  if (detectionEnabled.value) {
+    // 停止检测
+    detectionEnabled.value = false
+    if (detectionInterval) {
+      clearInterval(detectionInterval)
+      detectionInterval = null
+    }
+    detections.value = []
+  } else {
+    // 启动检测服务器
+    try {
+      detectionServerStatus.value = 'starting'
+      const result = await window.api.detection.startServer()
+      if (result.success) {
+        detectionServerStatus.value = 'running'
+        detectionEnabled.value = true
+        startDetectionLoop()
+      } else {
+        detectionServerStatus.value = 'error'
+        videoStatus.value = '检测服务启动失败'
+      }
+    } catch (error: any) {
+      console.error('[Dashboard] 启动检测服务失败:', error)
+      detectionServerStatus.value = 'error'
+      videoStatus.value = `检测服务错误: ${error.message}`
+    }
+  }
+}
+
+function startDetectionLoop() {
+  // 每秒发送 5 帧进行检测
+  detectionInterval = window.setInterval(() => {
+    captureAndDetect()
+  }, 200) // 200ms = 5 FPS
+}
+
+async function captureAndDetect() {
+  const video = videoEl.value
+  if (!video || video.paused || video.ended) return
+
+  try {
+    // 创建离屏 Canvas 捕获当前帧
+    const canvas = document.createElement('canvas')
+    canvas.width = video.videoWidth || 1280
+    canvas.height = video.videoHeight || 720
+    
+    // 更新视频尺寸（用于绘制）
+    videoSize.value = { width: canvas.width, height: canvas.height }
+
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+
+    // 转换为 Base64
+    const imageData = canvas.toDataURL('image/jpeg', 0.8)
+
+    // 发送到 Python 服务器
+    const response = await fetch('http://127.0.0.1:8000/detect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: imageData })
+    })
+
+    const result = await response.json()
+    if (result.success && result.detections) {
+      detections.value = result.detections
+      console.log(`[Dashboard] 收到 ${result.detections.length} 个检测结果`)
+    }
+  } catch (error) {
+    // 静默失败，避免刷屏
+    console.warn('[Dashboard] 检测请求失败:', error)
+  }
+}
+// ==================== 结束 ====================
+
+// ==================== 摄像头设备管理 ====================
+async function loadCameraDevices() {
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices()
+    cameraDevices.value = devices.filter(d => d.kind === 'videoinput')
+    
+    // 自动选择第一个物理摄像头
+    if (cameraDevices.value.length > 0 && !selectedCameraId.value) {
+      const physicalCamera = cameraDevices.value.find(d => 
+        !d.label.toLowerCase().includes('virtual') &&
+        !d.label.toLowerCase().includes('obs') &&
+        !d.label.toLowerCase().includes('eshare')
+      )
+      selectedCameraId.value = physicalCamera?.deviceId || cameraDevices.value[0].deviceId
+    }
+    
+    console.log('[Dashboard] 加载摄像头设备:', cameraDevices.value.map(d => ({
+      id: d.deviceId,
+      label: d.label
+    })))
+  } catch (error) {
+    console.error('[Dashboard] 加载摄像头设备失败:', error)
+  }
+}
+
+// ==================== 枪口热量模拟 ====================
 const muzzleHeat = ref(0)
 const MAX_MUZZLE_HEAT = 100
-let _heatTimer: number | null = null
+let heatTimer: number | null = null
 
 const heatPercent = computed(() =>
-  Math.max(0, Math.min(1, (muzzleHeat.value || 0) / MAX_MUZZLE_HEAT))
+  Math.max(0, Math.min(1, muzzleHeat.value / MAX_MUZZLE_HEAT))
 )
 
-// 颜色从绿 (#22c55e) 到红 (#ef4444) 线性插值
 const ringColor = computed(() => {
   const t = heatPercent.value
   const r = Math.round(34 + (239 - 34) * t)
@@ -37,192 +152,217 @@ const ringColor = computed(() => {
   return `rgb(${r}, ${g}, ${b})`
 })
 
+const RING_R = 36
+const ringCircumference = 2 * Math.PI * RING_R
+
 function startHeatSimulation() {
+  if (heatTimer) return
   const start = performance.now()
-  if (_heatTimer != null) return
-  // 使用正弦波产生平滑的示意热量（周期约为 ~6s）
-  _heatTimer = window.setInterval(() => {
+  heatTimer = window.setInterval(() => {
     const t = (performance.now() - start) / 1000
-    // 在 0..MAX_MUZZLE_HEAT 之间平滑摆动
-    muzzleHeat.value = ((Math.sin(t * ((Math.PI * 2) / 6)) + 1) / 2) * MAX_MUZZLE_HEAT
+    muzzleHeat.value = ((Math.sin(t * Math.PI / 3) + 1) / 2) * MAX_MUZZLE_HEAT
   }, 100)
 }
 
 function stopHeatSimulation() {
-  if (_heatTimer != null) {
-    clearInterval(_heatTimer)
-    _heatTimer = null
+  if (heatTimer) {
+    clearInterval(heatTimer)
+    heatTimer = null
   }
 }
 
-// 环形参数（与模板中 SVG 半径保持一致）
-// 将尺寸放大以和准星十字线对齐
-const RING_R = 36
-const ringCircumference = 2 * Math.PI * RING_R
-
-const handleKeyDown = (event: KeyboardEvent) => {
-  if (event.key.toLowerCase() === 'p') {
-    isSettingsVisible.value = !isSettingsVisible.value
-  }
-  // --- New: 'c' key to connect ---
-  if (event.key.toLowerCase() === 'c') {
-    initiateWebRTC()
-  }
-}
-
+// ==================== 计算属性 ====================
 const selectedTeam = computed<'red' | 'blue' | null>(() => {
-  const v = selectedRobot.value || ''
-  if (v.includes('红') || v.includes('红色')) return 'red'
-  if (v.includes('蓝') || v.includes('蓝色')) return 'blue'
+  const name = selectedRobot.value
+  if (name.includes('红')) return 'red'
+  if (name.includes('蓝')) return 'blue'
   return null
 })
 
-const reloadUI = () => {
-  if (window.api?.reload) {
-    window.api.reload()
-  }
-}
-
-const stopVideo = () => {
-  if (videoEl.value) {
-    videoEl.value.pause()
-    videoEl.value.src = ''
-  }
-  console.log('视频已停止。')
-}
-
-const loadVideo = async () => {
-  console.log('尝试加载视频文件...')
-  videoStatus.value = '正在加载...'
-  cameraStatus.value = '加载中...'
-  const video = videoEl.value
-  if (!video) {
-    const errorMsg = '错误: Video 元素渲染失败'
-    videoStatus.value = errorMsg
-    cameraStatus.value = '错误'
-    return
-  }
-  try {
-    video.src = 'app://test.mp4'
-    await new Promise<void>((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('视频播放超时')), 5000)
-      video.onplaying = () => {
-        clearTimeout(timeout)
-        resolve()
-      }
-      video.onerror = () => {
-        clearTimeout(timeout)
-        reject(new Error('视频文件加载或播放失败'))
-      }
-    })
-    console.log('视频已成功开始播放。')
-    videoStatus.value = ''
-    cameraStatus.value = '正常 (测试视频)'
-  } catch (error: any) {
-    console.error('加载视频失败:', error)
-    videoStatus.value = `错误: ${error.message}`
-    cameraStatus.value = '错误'
-  } finally {
-    isSettingsVisible.value = false
-  }
-}
-
-async function startLocalMedia() {
-  try {
+// ==================== WebRTC 控制 ====================
+async function getMediaStream(): Promise<MediaStream> {
+  if (videoSource.value === 'camera') {
     videoStatus.value = '请求摄像头权限...'
-    localStream = await navigator.mediaDevices.getUserMedia({
-      video: true,
+    
+    // 使用用户选中的摄像头设备
+    const deviceId = selectedCameraId.value
+    
+    const constraints = {
+      video: {
+        deviceId: deviceId ? { exact: deviceId } : undefined,
+        width: { ideal: 1280 },
+        height: { ideal: 720 }
+      },
       audio: false
-    })
-    cameraStatus.value = '摄像头已激活'
-    videoStatus.value = '本地视频流就绪'
-    return localStream
-  } catch (err) {
-    console.error('摄像头访问失败:', err)
-    cameraStatus.value = '摄像头错误'
-    videoStatus.value = '摄像头访问失败，请检查权限。'
-    throw err
+    }
+    
+    console.log('[Dashboard] getUserMedia 约束:', constraints)
+    const stream = await navigator.mediaDevices.getUserMedia(constraints)
+    
+    // 检查获取到的实际约束
+    const videoTrack = stream.getVideoTracks()[0]
+    const settings = videoTrack.getSettings()
+    console.log('[Dashboard] 实际摄像头设置:', settings)
+    console.log('[Dashboard] Track 标签:', videoTrack.label)
+    
+    return stream
+  } else {
+    throw new Error('视频文件模式暂不支持 WebRTC，请使用摄像头模式')
   }
 }
 
-function destroyPeers() {
-  if (peer1) {
-    peer1.destroy()
-    peer1 = null
-  }
-  if (peer2) {
-    peer2.destroy()
-    peer2 = null
-  }
+function cleanup() {
+  if (peer1) { peer1.destroy(); peer1 = null }
+  if (peer2) { peer2.destroy(); peer2 = null }
   if (localStream) {
-    localStream.getTracks().forEach((track) => track.stop())
+    localStream.getTracks().forEach(t => t.stop())
     localStream = null
   }
   if (videoEl.value) {
-    videoEl.value.srcObject = null
+    const video = videoEl.value
+    video.srcObject = null
+    video.src = ''
+    // 移除 pause() 调用，避免与后续 play() 冲突
   }
-  console.log('WebRTC 连接已断开。')
-  videoStatus.value = '连接已断开'
-  cameraStatus.value = '未连接'
 }
 
-async function initiateWebRTC() {
-  destroyPeers()
-  videoStatus.value = '正在启动 WebRTC...'
-
+async function startVideoFile() {
+  if (!videoEl.value) throw new Error('Video 元素未找到')
+  
+  // 清理旧状态
+  if (peer1) { peer1.destroy(); peer1 = null }
+  if (peer2) { peer2.destroy(); peer2 = null }
+  if (localStream) {
+    localStream.getTracks().forEach(t => t.stop())
+    localStream = null
+  }
+  
+  console.log('[Dashboard] 通过 IPC 读取视频文件:', videoFilePath.value)
+  videoStatus.value = '加载视频文件...'
+  
   try {
-    const stream = await startLocalMedia()
+    // 通过 IPC 读取文件
+    const arrayBuffer = await window.api.readVideoFile(videoFilePath.value)
+    const blob = new Blob([arrayBuffer], { type: 'video/mp4' })
+    const blobUrl = URL.createObjectURL(blob)
+    
+    console.log('[Dashboard] 创建 Blob URL:', blobUrl)
+    
+    const video = videoEl.value
+    video.srcObject = null
+    video.src = blobUrl
+    video.loop = true
+    await video.play()
+    
+    videoStatus.value = ''
+    cameraStatus.value = '视频文件播放中'
+    wasConnected.value = true // 标记已成功连接
+  } catch (error: any) {
+    console.error('[Dashboard] 加载视频失败:', error)
+    throw error
+  }
+}
 
-    // Peer 1 (Initiator - sends the stream)
-    peer1 = new Peer({ initiator: true, stream: stream })
-
-    // Peer 2 (Receiver)
-    peer2 = new Peer()
-
-    peer1.on('signal', (data) => {
-      // In a real app, this signal data would be sent to the other peer via a server
-      peer2?.signal(data)
+async function connect() {
+  if (isConnecting.value) return
+  isConnecting.value = true
+  
+  // 使用 queueMicrotask 让操作在微任务队列执行，UI 立即响应
+  queueMicrotask(async () => {
+    try {
+      if (videoSource.value === 'file') {
+        // 视频文件直接播放，不使用 WebRTC
+        await startVideoFile()
+        isConnecting.value = false
+        return
+      }
+      
+      // 摄像头使用 WebRTC
+      cleanup()
+      videoStatus.value = '请授权摄像头访问...'
+      
+      // 强制 UI 更新后再请求权限
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      
+      console.log('[Dashboard] 请求摄像头权限...')
+      localStream = await getMediaStream()
+      console.log('[Dashboard] 摄像头流获取成功, tracks:', localStream.getTracks().length)
+    
+    // 使用 WebRTC peer 处理流（异步非阻塞）
+    videoStatus.value = '建立 WebRTC 连接...'
+    
+    peer1 = new Peer({
+      initiator: true,
+      stream: localStream,
+      config: ICE_CONFIG,
+      trickle: false
     })
 
-    peer2.on('signal', (data) => {
-      // And vice-versa
-      peer1?.signal(data)
+    peer2 = new Peer({
+      config: ICE_CONFIG,
+      trickle: false
     })
 
-    peer2.on('stream', (remoteStream) => {
-      // Got remote video stream, now showing it in a video tag
+    peer1.on('signal', (data: any) => {
+      console.log('[Dashboard] Peer1 发送信号')
+      peer2!.signal(data)
+    })
+
+    peer2.on('signal', (data: any) => {
+      console.log('[Dashboard] Peer2 发送信号')
+      peer1!.signal(data)
+    })
+
+    peer2.on('stream', (remoteStream: MediaStream) => {
+      console.log('[Dashboard] Peer2 接收到流, tracks:', remoteStream.getTracks().length)
       if (videoEl.value) {
         videoEl.value.srcObject = remoteStream
-        videoEl.value.play()
-        videoStatus.value = '' // Clear status on successful playback
-        cameraStatus.value = 'WebRTC 连接成功'
+        videoStatus.value = ''
+        cameraStatus.value = '摄像头 WebRTC'
+        wasConnected.value = true // 标记已成功连接
       }
     })
 
-    peer1.on('error', (err) => console.error('Peer1 error:', err))
-    peer2.on('error', (err) => console.error('Peer2 error:', err))
-  } catch (error) {
-    console.error('WebRTC 初始化失败:', error)
-  }
+    peer1.on('error', (err: Error) => {
+      console.error('[Dashboard] Peer1 错误:', err)
+      videoStatus.value = '连接失败: ' + err.message
+    })
+
+    peer2.on('error', (err: Error) => {
+      console.error('[Dashboard] Peer2 错误:', err)
+      videoStatus.value = '连接失败: ' + err.message
+    })
+    
+    } catch (error: any) {
+      console.error('[Dashboard] 连接失败:', error)
+      videoStatus.value = `错误: ${error.message}`
+      cameraStatus.value = '错误'
+      cleanup()
+    } finally {
+      isConnecting.value = false
+    }
+  })
 }
 
-onActivated(() => {
-  console.log('Dashboard component activated.')
-  startHeatSimulation()
-})
+// ==================== 键盘事件 ====================
+function handleKeyDown(event: KeyboardEvent) {
+  const key = event.key.toLowerCase()
+  if (key === 'p') isSettingsVisible.value = !isSettingsVisible.value
+  if (key === 'd') toggleDetection() // D 键切换检测
+  if (key === 'c') connect() // C 键连接
+}
 
-onDeactivated(() => {
-  console.log('Dashboard component deactivated. Stopping WebRTC.')
-  destroyPeers()
-  stopHeatSimulation()
-})
-
+// ==================== 生命周期 ====================
 onMounted(async () => {
   window.addEventListener('keydown', handleKeyDown)
+  
+  // 加载摄像头设备列表
+  await loadCameraDevices()
+  
   try {
     if (window.api?.getRobotTypes) {
       robotTypes.value = await window.api.getRobotTypes()
-      if (robotTypes.value.length > 0) selectedRobot.value = robotTypes.value[0]
+      if (robotTypes.value.length) selectedRobot.value = robotTypes.value[0]
     }
   } catch (e) {
     console.warn('无法加载机器人类型', e)
@@ -231,12 +371,28 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeyDown)
-  destroyPeers()
+  cleanup()
   stopHeatSimulation()
+  // 停止检测
+  if (detectionInterval) {
+    clearInterval(detectionInterval)
+    detectionInterval = null
+  }
 })
 
-watch(isF11Enabled, (val) => {
-  if (window.api?.setF11Shortcut) window.api.setF11Shortcut(val)
+onActivated(() => {
+  startHeatSimulation()
+  // 如果之前已连接，自动重连
+  if (wasConnected.value) {
+    console.log('[Dashboard] 检测到之前已连接，自动重连...')
+    connect()
+  }
+})
+
+onDeactivated(() => {
+  cleanup()
+  stopHeatSimulation()
+  // 保留 wasConnected 状态，用于下次激活时自动重连
 })
 </script>
 
@@ -244,6 +400,15 @@ watch(isF11Enabled, (val) => {
   <div class="dashboard-root">
     <main class="video-stream-area">
       <video ref="videoEl" class="video-stream" autoplay playsinline muted></video>
+      
+      <!-- 目标检测覆盖层 -->
+      <DetectionOverlay
+        :detections="detections"
+        :video-width="videoSize.width"
+        :video-height="videoSize.height"
+        :enabled="detectionEnabled"
+      />
+      
       <div v-if="videoStatus" class="video-status-overlay">{{ videoStatus }}</div>
 
       <!-- 准星（带环形热量进度） -->
@@ -275,7 +440,7 @@ watch(isF11Enabled, (val) => {
         </svg>
       </div>
 
-      <div class="hint">{{ hintText }}</div>
+      <div class="hint">按 P 键打开设置 | 按 C 键连接 | 按 D 键切换检测</div>
     </main>
 
     <HudPanel
@@ -286,6 +451,12 @@ watch(isF11Enabled, (val) => {
       <div class="small-body">
         <div class="status-row">
           <span>相机:</span> <span class="value status-ok">{{ cameraStatus }}</span>
+        </div>
+        <div class="status-row">
+          <span>检测:</span> 
+          <span class="value" :class="detectionEnabled ? 'status-ok' : ''">
+            {{ detectionEnabled ? `运行中 (${detections.length})` : '关闭' }}
+          </span>
         </div>
         <div class="status-row"><span>通信:</span> <span class="value status-ok">良好</span></div>
         <div class="status-row"><span>电源:</span> <span class="value">84%</span></div>
@@ -317,6 +488,31 @@ watch(isF11Enabled, (val) => {
           <div class="settings-grid">
             <div class="settings-column">
               <div class="form-item">
+                <label>视频源</label>
+                <div class="radio-group">
+                  <label class="radio-item">
+                    <input type="radio" value="camera" v-model="videoSource" />
+                    <span>本地摄像头</span>
+                  </label>
+                  <label class="radio-item">
+                    <input type="radio" value="file" v-model="videoSource" />
+                    <span>视频文件</span>
+                  </label>
+                </div>
+              </div>
+              <div class="form-item" v-if="videoSource === 'file'">
+                <label for="video-file">视频文件路径</label>
+                <input id="video-file" type="text" v-model="videoFilePath" placeholder="例: e:\\video.mp4" />
+              </div>
+              <div class="form-item" v-if="videoSource === 'camera'">
+                <label for="camera-device">摄像头设备</label>
+                <select id="camera-device" v-model="selectedCameraId" class="select-box">
+                  <option v-for="device in cameraDevices" :key="device.deviceId" :value="device.deviceId">
+                    {{ device.label || `摄像头 ${device.deviceId.slice(0, 8)}` }}
+                  </option>
+                </select>
+              </div>
+              <div class="form-item">
                 <label for="ip">IP 地址</label>
                 <input id="ip" type="text" v-model="ipAddress" />
               </div>
@@ -334,15 +530,11 @@ watch(isF11Enabled, (val) => {
                   </option>
                 </select>
               </div>
-              <div class="checkbox-item">
-                <input type="checkbox" id="f11-toggle" v-model="isF11Enabled" />
-                <label for="f11-toggle">启用 F11 窗口模式</label>
-              </div>
             </div>
           </div>
           <div class="modal-actions">
-            <button class="modal-button-secondary" @click="reloadUI">刷新界面</button>
-            <button class="modal-button-primary" @click="initiateWebRTC">连接</button>
+            <button class="modal-button-secondary" @click="() => window.api?.reload()">刷新界面</button>
+            <button class="modal-button-primary" @click="connect">连接</button>
           </div>
         </div>
       </div>
@@ -367,62 +559,13 @@ watch(isF11Enabled, (val) => {
   z-index: 1;
   background: #000;
 }
+
 .video-stream {
-  .crosshair {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 56px;
-    height: 56px;
-    z-index: 60;
-    pointer-events: none;
-  }
-
-  .crosshair-ring {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    z-index: 0; /* 放在下层 */
-  }
-
-  .crosshair .ring {
-    transform: rotate(-90deg);
-    transform-origin: 28px 28px;
-    transition:
-      stroke-dashoffset 0.25s cubic-bezier(0.4, 0, 0.2, 1),
-      stroke 0.2s;
-  }
-
-  .crosshair::before,
-  .crosshair::after {
-    content: '';
-    position: absolute;
-    background-color: rgba(0, 255, 13, 0.9);
-    box-shadow: 0 0 6px rgba(0, 255, 13, 0.45);
-    z-index: 2; /* 线在上层 */
-  }
-
-  .crosshair::before {
-    top: 50%;
-    left: 0;
-    width: 100%;
-    height: 3px; /* 稍微加粗 */
-    transform: translateY(-50%);
-  }
-
-  .crosshair::after {
-    top: 0;
-    left: 50%;
-    width: 3px; /* 稍微加粗 */
-    height: 100%;
-    transform: translateX(-50%);
-  }
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
+
 .video-status-overlay {
   position: absolute;
   color: #888;
@@ -432,6 +575,7 @@ watch(isF11Enabled, (val) => {
   padding: 8px 16px;
   border-radius: 8px;
 }
+
 .hint {
   position: absolute;
   bottom: 18px;
@@ -451,7 +595,7 @@ watch(isF11Enabled, (val) => {
   width: 80px;
   height: 80px;
   z-index: 10;
-  pointer-events: none; /* 确保准星不会捕获鼠标事件 */
+  pointer-events: none;
 }
 
 .crosshair-ring {
@@ -459,7 +603,7 @@ watch(isF11Enabled, (val) => {
   inset: 0;
   width: 100%;
   height: 100%;
-  z-index: 0; /* 放在下层 */
+  z-index: 0;
 }
 
 .crosshair .ring {
@@ -476,7 +620,7 @@ watch(isF11Enabled, (val) => {
   position: absolute;
   background-color: rgba(0, 255, 13, 0.85);
   box-shadow: 0 0 5px rgba(0, 255, 13, 0.4);
-  z-index: 2; /* 线在上层 */
+  z-index: 2;
 }
 
 /* 水平线 */
@@ -566,5 +710,27 @@ watch(isF11Enabled, (val) => {
 }
 .checkbox-item input {
   cursor: pointer;
+}
+
+.radio-group {
+  display: flex;
+  gap: 16px;
+  margin-top: 4px;
+}
+
+.radio-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--ev-c-text-2);
+}
+
+.radio-item input[type="radio"] {
+  cursor: pointer;
+}
+
+.radio-item span {
+  font-size: 13px;
 }
 </style>

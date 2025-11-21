@@ -6,26 +6,52 @@
     <!-- https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'sha256-79RhVFLAJE7RUIeNEAmPbhH0DShRzB//91IZn22JStg='; style-src 'self' 'unsafe-inline'; img-src 'self' data: app:; media-src 'self' app:;"
+      content="default-src 'self'; script-src 'self' 'sha256-+XIC/S7rxRMYgMBJQRFfNidZGD6/F7l+RifWVdMuO2s='; style-src 'self' 'unsafe-inline'; img-src 'self' data: app:; media-src 'self' app: blob:; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000;"
     />
-    <script>
-      // Shim for simple-peer, must run before any other script.
-      if (typeof window.Buffer === 'undefined') {
-        window.Buffer = window.api.Buffer;
-      }
-      if (typeof window.crypto === 'undefined') {
-        window.crypto = {};
-      }
-      if (typeof window.crypto.getRandomValues === 'undefined') {
-        window.crypto.getRandomValues = function (arr) {
-          // Use the function exposed from the preload script
-          const bytes = window.api.getRandomBytes(arr.length);
-          arr.set(bytes);
-          return arr;
-        };
-      }
-    </script>
   </head>
+
+  <script>
+    // CRITICAL: This runs before ANY module code (including simple-peer's checks)
+    // Preload has already exposed window.secureRandom and window.api.Buffer
+    console.log('[SHIM] Starting crypto shim setup');
+    console.log('[SHIM] window.secureRandom available?', !!window.secureRandom);
+    console.log('[SHIM] window.api available?', !!window.api);
+    
+    var globalObj = typeof globalThis !== 'undefined' ? globalThis : window;
+
+    if (typeof globalObj.Buffer === 'undefined' && window.api && window.api.Buffer) {
+      globalObj.Buffer = window.api.Buffer;
+      console.log('[SHIM] Buffer set on global object');
+    }
+    if (typeof window.Buffer === 'undefined' && globalObj.Buffer) {
+      window.Buffer = globalObj.Buffer;
+      console.log('[SHIM] window.Buffer aliased to global Buffer');
+    }
+
+    if (typeof globalObj.crypto === 'undefined') {
+      globalObj.crypto = {};
+      console.log('[SHIM] Created globalObj.crypto object');
+    }
+    if (typeof window.crypto === 'undefined') {
+      window.crypto = globalObj.crypto;
+      console.log('[SHIM] window.crypto aliased to globalObj.crypto');
+    }
+    if (!globalObj.crypto.getRandomValues && window.secureRandom) {
+      globalObj.crypto.getRandomValues = function(arr) {
+        console.log('[SHIM] getRandomValues called with array length:', arr.length);
+        var bytes = window.secureRandom.getRandomValues(arr.length);
+        arr.set(bytes);
+        return arr;
+      };
+      console.log('[SHIM] Set globalObj.crypto.getRandomValues');
+    }
+    if (!window.crypto.getRandomValues && globalObj.crypto.getRandomValues) {
+      window.crypto.getRandomValues = globalObj.crypto.getRandomValues;
+      console.log('[SHIM] window.crypto.getRandomValues aliased to global object');
+    }
+
+    console.log('[SHIM] Final check - global.crypto.getRandomValues available?', !!globalObj.crypto.getRandomValues);
+  </script>
 
   <body>
     <div id="app"></div>

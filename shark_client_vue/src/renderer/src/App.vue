@@ -88,19 +88,9 @@ function selectTab(t: Tab): void {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  background: var(--color-background-soft);
+  background: transparent;
   color: var(--color-text);
-  border: 1px solid #3c3c3c;
-  border-radius: 8px;
   overflow: hidden;
-  transition:
-    border-radius 0.2s ease-in-out,
-    border-color 0.2s ease-in-out;
-}
-
-#app-root.fullscreen-content-active {
-  border-radius: 0;
-  border-color: transparent;
 }
 
 .app-content-wrapper {

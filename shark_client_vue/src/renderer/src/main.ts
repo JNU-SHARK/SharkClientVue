@@ -4,10 +4,6 @@ import './assets/modals.css'
 import { createApp } from 'vue'
 import App from './App.vue'
 import { addLog } from './store/log'
-import { Buffer } from 'buffer'
-
-// Shim for simple-peer
-globalThis.Buffer = Buffer
 
 // --- 新增: 覆盖 console 函数 ---
 const originalLog = console.log

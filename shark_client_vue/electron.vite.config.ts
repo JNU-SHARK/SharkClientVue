@@ -12,7 +12,7 @@ export default defineConfig({
   },
   renderer: {
     define: {
-      global: {}
+      global: 'globalThis'
     },
     server: {
       port: 9080,
@@ -23,6 +23,17 @@ export default defineConfig({
         '@renderer': resolve('src/renderer/src')
       }
     },
-    plugins: [vue(), nodePolyfills()]
+    plugins: [
+      vue(),
+      nodePolyfills({
+        include: ['crypto', 'buffer', 'stream', 'util'],
+        globals: {
+          Buffer: true,
+          global: true,
+          process: true
+        },
+        protocolImports: true
+      })
+    ]
   }
 })

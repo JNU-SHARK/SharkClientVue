@@ -25,26 +25,33 @@
     - **渲染器入口**: `src/renderer/src/main.ts`，根组件 `src/renderer/src/App.vue`，视图在 `src/renderer/src/views/`
 
     **开发/构建常用命令（PowerShell）**
+    ## 项目速览
+    - Electron + Vue 3 + TypeScript 构建的 Robomaster 客户端，代码分层：`src/main`（主进程）、`src/preload`（安全桥接）、`src/renderer`（Vue 前端）。
+    - 主进程入口 `src/main/index.ts` 负责窗口、设置存储（`settings.json`）、机器人类型加载（`resources/RoboSelect.yaml`）。渲染器入口 `src/renderer/src/main.ts` 挂载各视图。
+    - 预加载层 (`src/preload/index.ts`) 暴露 `window.api`、`window.secureRandom` 等 IPC API；新增方法必须同步更新 `src/preload/index.d.ts`。
+
+    ## 代码结构与约定
+    - 视图位于 `src/renderer/src/views/`（例如 `Dashboard.vue`、`Telemetry.vue`、`Settings.vue`），组件在 `src/renderer/src/components/`，轻量全局状态存于 `src/renderer/src/store/`。
+    - `Dashboard.vue` 使用 `simple-peer` 创建本地双 peer，默认 `iceServers: []` 以便离线运行；如需外网通讯请显式传入 STUN/TURN。
+    - 任何需要 Node 能力的逻辑都应放在主进程，通过 `contextBridge` 暴露；渲染器禁止直接 `require('fs')` / `import crypto`。
+    - console 输出被重定向至 `store/log.ts`，确保新增日志格式化友好，避免大量冗余文本。
+
+    ## IPC 模式
+    - 渲染器仅可调用 `window.api.*`：包含机器人指令、窗口控制、边界框存取、重载、F11 快捷键开关等；监听函数需返回清理闭包。
+    - 主进程通过 `ipcMain.handle` 返回 Promise 结果，事件广播使用 `webContents.send`，注意多窗口场景下的目标选择。
+    - 引入新 IPC 前，确认数据可序列化且不会泄露 Node 对象；必要时在 `preload` 侧做数据裁剪。
+
+    ## 构建与检查
     - 安装依赖：`npm install`
-    - 开发并热重载：`npm run dev`
-    - 打包（平台脚本在 `package.json`）：`npm run build:win` / `npm run build:mac` / `npm run build:linux`
-    - 在 Windows 上做 Linux 打包：在 WSL2 中复制仓库到 `~/`，重新 `npm install`，再运行 `npm run build:linux`（避免在 `/mnt` 下构建）
+    - 开发模式：`npm run dev`（Electron + Vite 热重载）。如遇 Vite 缓存问题，删除 `node_modules/.vite` 后重启。
+    - 类型检查：`npm run typecheck`（分别覆盖主进程与渲染器）。
+    - 代码规范：`npm run lint`；格式化使用 `npm run format`。
+    - 打包：`npm run build` 产出 `out/`，根据平台使用 `npm run build:win|mac|linux`。
 
-    **代码/架构规则（可被 AI 自动遵循）**
-    - 通过 `contextBridge` 暴露 API：不要直接在渲染器中使用 Node 模块；使用 `window.electron.ipcRenderer` 中的函数。
-    - IPC 模式：渲染器调用预加载导出的函数 -> 由主进程实现具体逻辑 -> 主进程可用 `webContents.send()` 推送事件回渲染器。
-    - 状态管理：仓库使用本地简单 store（`src/renderer/src/store/*`），未引入 Pinia/Vuex；如果添加全局 state，优先保持轻量并放在该目录。
+    ## 其它注意事项
+    - 修改设置存储逻辑时复用 `readSettings` / `writeSettings`，并确保默认值与 UI 同步。
+    - 机器人型号配置来自 `resources/RoboSelect.yaml`，通过 `window.api.getRobotTypes()` 供前端加载。
+    - WebRTC 相关安全随机数需调用 `window.secureRandom.getRandomValues` 或 `window.api.getRandomBytes`，不要直接依赖浏览器 `crypto`。
+    - Electron DevTools 中的 `Autofill.*` 报错属已知噪声，可忽略。
 
-    **常见修改建议（AI 友好）**
-    - 小而专注的补丁：优先更新最少文件并保持样式一致，使用 `apply_patch` 来提交变更。
-    - 遵循现有 TypeScript 配置：如果需要新增类型，请更新或扩展 `src/preload/index.d.ts`。
-    - UI 变更只改 `src/renderer/src`。若需要访问系统资源（串口、文件、子进程），在 `src/main` 中添加接口并在 `preload` 中暴露对应方法。
-
-    **关键配置文件 & 位置（快速定位）**
-    - Vite/Electron 集成：`electron.vite.config.ts`
-    - 打包配置：`electron-builder.yml`
-    - TypeScript 配置：`tsconfig.json` / `tsconfig.node.json` / `tsconfig.web.json`
-
-    如果你需要我将这些规则转为可执行的自动化检查（例如 ESLint 规则或代码生成脚本），告诉我优先级和希望覆盖的规则。我将按需生成更具体的代码示例或补丁。
-    ````
-  - `npm run build:linux` (Linux)
+    请根据以上约定规划改动，保持进程隔离与类型声明同步，能显著降低调试成本。 

@@ -54,18 +54,21 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  height: 32px;
-  background-color: var(--color-background);
-  color: var(--ev-c-text-2);
+  height: 36px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.7);
   user-select: none;
   /* 使标题栏可拖动 */
   -webkit-app-region: drag;
+  z-index: 1000;
 }
 
+
 .title {
-  padding-left: 12px;
+  padding-left: 16px;
   font-size: 13px;
   font-weight: 500;
+  letter-spacing: 0.3px;
 }
 
 .controls {
@@ -76,16 +79,16 @@ onUnmounted(() => {
 }
 
 .control-btn {
-  width: 46px;
+  width: 48px;
   height: 100%;
   border: none;
   background-color: transparent;
-  color: var(--ev-c-text-1);
+  color: rgba(255, 255, 255, 0.7);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background-color 0.15s;
+  transition: all 0.15s;
 }
 
 .control-btn svg {
@@ -93,7 +96,8 @@ onUnmounted(() => {
 }
 
 .control-btn:hover {
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.95);
 }
 
 .control-btn.close:hover {

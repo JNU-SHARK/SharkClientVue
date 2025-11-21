@@ -24,16 +24,26 @@ export interface RobotAPI {
   setF11Shortcut: (enabled: boolean) => void
   logWorkerMessage: (message: string) => void // 新增
   getRandomBytes: (size: number) => Buffer // 新增, 用于 WebRTC shim
+  readVideoFile: (filePath: string) => Promise<ArrayBuffer> // 新增
   reload: () => void
   minimize: () => void
   maximize: () => void
   close: () => void
   onMaximizedStateChanged: (callback: (isMaximized: boolean) => void) => () => void
+
+  // --- Python 检测服务 API ---
+  detection: {
+    startServer: () => Promise<{ success: boolean; port: number; message?: string }>
+    stopServer: () => Promise<{ success: boolean }>
+    getStatus: () => Promise<{ running: boolean; port: number }>
+  }
+  // --- 结束 ---
 }
 
 declare global {
   interface Window {
     electron: ElectronAPI
     api: RobotAPI
+    secureRandom: { getRandomValues: (size: number) => Uint8Array }
   }
 }

@@ -5,6 +5,22 @@ import icon from '/resources/SHARK.ico?asset'
 import splash from '/resources/splash.html?asset'
 import { readFileSync, writeFileSync, existsSync } from 'fs'
 import yaml from 'js-yaml'
+import { spawn, ChildProcess } from 'child_process'
+
+// --- 必须在 app.ready 之前注册自定义协议 ---
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'local-file',
+    privileges: {
+      bypassCSP: true,
+      stream: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      standard: true,
+      secure: true
+    }
+  }
+])
 
 // --- 新增: 简单的 JSON 文件存储 ---
 const userDataPath = app.getPath('userData')
@@ -39,6 +55,70 @@ const robotTypes = yaml.load(
 ) as string[]
 // --- 结束 ---
 
+// --- Python 检测服务子进程管理 ---
+let pythonProcess: ChildProcess | null = null
+const PYTHON_SERVER_PORT = 8000 // FastAPI 默认端口
+
+function startPythonServer(): void {
+  // Python 项目路径 - 使用绝对路径
+  const pythonProjectPath = 'e:\\desktop\\WebVision\\RM2025-Radar-Algorithm'
+  
+  console.log('[Main] 启动 Python 检测服务器 (FastAPI)...')
+  console.log('[Main] Python 项目路径:', pythonProjectPath)
+  console.log('[Main] 工作目录存在:', require('fs').existsSync(pythonProjectPath))
+  
+  try {
+    // 使用 test_server.py 测试服务器（不依赖复杂模型）
+    const serverPath = join(pythonProjectPath, 'server/test_server.py')
+    console.log('[Main] 服务器文件:', serverPath)
+    console.log('[Main] 服务器文件存在:', require('fs').existsSync(serverPath))
+    
+    // 使用完整的 python 路径或通过 shell 执行
+    pythonProcess = spawn('python', ['server/test_server.py'], {
+      cwd: pythonProjectPath,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      shell: true, // 使用 shell 来解析 python 命令
+      windowsHide: true
+    })
+
+    pythonProcess.stdout?.on('data', (data) => {
+      const msg = data.toString().trim()
+      console.log('[Python Server]', msg)
+    })
+
+    pythonProcess.stderr?.on('data', (data) => {
+      const msg = data.toString().trim()
+      console.error('[Python Server Error]', msg)
+    })
+
+    pythonProcess.on('error', (error) => {
+      console.error('[Main] Python 进程启动失败:', error.message)
+    })
+
+    pythonProcess.on('close', (code) => {
+      console.log(`[Main] Python 服务器进程退出，代码: ${code}`)
+      pythonProcess = null
+    })
+
+    if (pythonProcess.pid) {
+      console.log('[Main] Python 服务器启动成功，PID:', pythonProcess.pid)
+    } else {
+      console.log('[Main] Python 服务器已启动（PID 未知）')
+    }
+  } catch (error: any) {
+    console.error('[Main] 启动 Python 服务器失败:', error.message)
+  }
+}
+
+function stopPythonServer(): void {
+  if (pythonProcess) {
+    console.log('[Main] 停止 Python 检测服务器...')
+    pythonProcess.kill()
+    pythonProcess = null
+  }
+}
+// --- 结束 ---
+
 let splashWindow: BrowserWindow | null
 
 function createSplashWindow(): void {
@@ -50,7 +130,11 @@ function createSplashWindow(): void {
     alwaysOnTop: true,
     center: true,
     resizable: false,
-    icon // 新增: 为闪屏窗口设置图标
+    icon, // 新增: 为闪屏窗口设置图标
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true
+    }
   })
   splashWindow.loadFile(splash)
   splashWindow.on('closed', () => {
@@ -58,13 +142,17 @@ function createSplashWindow(): void {
   })
 }
 
+let mainWindow: BrowserWindow | null = null
+let isF11Enabled = false // 追踪 F11 是否启用
+
 function createWindow(): void {
   // Create the browser window.
-  const mainWindow = new BrowserWindow({
+  mainWindow = new BrowserWindow({
     width: 900,
     height: 670,
     show: false,
-    frame: false, // 移除原生窗口框架
+    frame: false, // 移除原生窗口框架（包括标题栏）
+    transparent: false, // 确保窗口不透明
     fullscreen: true, // 新增: 强制以全屏模式启动
     autoHideMenuBar: true,
     icon, // 修改: 确保图标在所有平台都生效
@@ -78,23 +166,20 @@ function createWindow(): void {
   })
 
   mainWindow.on('ready-to-show', () => {
-    if (splashWindow) {
-      splashWindow.close()
-    }
-    mainWindow.show()
+    // 延迟关闭闪屏，确保权限请求完成
+    setTimeout(() => {
+      if (splashWindow) {
+        splashWindow.close()
+      }
+      mainWindow.show()
+    }, 2000) // 至少显示2秒闪屏
   })
 
-  // --- F11 快捷键注册 ---
+  // --- F11 快捷键控制 ---
   ipcMain.on('set-f11-shortcut', (_event, enabled: boolean) => {
-    if (enabled) {
-      globalShortcut.register('F11', () => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.setFullScreen(!mainWindow.isFullScreen())
-        }
-      })
-    } else {
-      globalShortcut.unregister('F11')
-    }
+    console.log('[Main] 收到 F11 快捷键设置请求:', enabled)
+    isF11Enabled = enabled
+    console.log('[Main] F11 状态已更新为:', isF11Enabled)
   })
   // --- 结束 ---
 
@@ -126,6 +211,44 @@ function createWindow(): void {
   // --- 新增: 监听来自 Worker 的消息 ---
   ipcMain.on('log-worker-message', (_event, message: string) => {
     console.log('[From Worker via Renderer]:', message)
+  })
+  // --- 结束 ---
+
+  // --- 新增: 读取本地视频文件 ---
+  ipcMain.handle('read-video-file', async (_event, filePath: string) => {
+    try {
+      console.log('[Main] 读取视频文件:', filePath)
+      const buffer = readFileSync(filePath)
+      console.log('[Main] 文件大小:', buffer.length, 'bytes')
+      return buffer.buffer
+    } catch (error) {
+      console.error('[Main] 读取文件失败:', error)
+      throw error
+    }
+  })
+  // --- 结束 ---
+
+  // --- Python 检测服务 IPC ---
+  ipcMain.handle('detection:start-server', async () => {
+    if (!pythonProcess) {
+      startPythonServer()
+      // 等待服务器启动
+      await new Promise(resolve => setTimeout(resolve, 3000))
+      return { success: true, port: PYTHON_SERVER_PORT }
+    }
+    return { success: true, port: PYTHON_SERVER_PORT, message: '服务已在运行' }
+  })
+
+  ipcMain.handle('detection:stop-server', () => {
+    stopPythonServer()
+    return { success: true }
+  })
+
+  ipcMain.handle('detection:get-status', () => {
+    return {
+      running: pythonProcess !== null,
+      port: PYTHON_SERVER_PORT
+    }
   })
   // --- 结束 ---
 
@@ -178,18 +301,28 @@ function createWindow(): void {
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
-  // --- 新增: 注册自定义协议以可靠地加载本地媒体文件 ---
+  // --- 注册自定义协议以访问本地文件 ---
   protocol.registerFileProtocol('app', (request, callback) => {
-    // 从 URL 中剥离协议头，例如 'app://test.mp4' -> 'test.mp4'
     const url = request.url.slice('app://'.length)
     try {
-      // 将路径正确地拼接为指向 resources 文件夹的物理路径
       const filePath = join(__dirname, '../../resources', url)
       callback({ path: filePath })
     } catch (error) {
       console.error(`无法解析自定义协议路径: ${request.url}`, error)
-      callback({ error: -6 }) // FILE_NOT_FOUND
+      callback({ error: -6 })
     }
+  })
+
+  // --- 注册 local-file 协议用于访问任意本地文件 ---
+  protocol.registerFileProtocol('local-file', (request, callback) => {
+    // local-file://E:/download/video.mp4 -> E:/download/video.mp4
+    let filePath = request.url.slice('local-file://'.length)
+    // URL 解码并处理 Windows 路径
+    filePath = decodeURIComponent(filePath)
+    // 处理可能的 / 转 \
+    filePath = filePath.replace(/\//g, '\\')
+    console.log('[Protocol] local-file 请求:', request.url, '-> 文件路径:', filePath)
+    callback({ path: filePath })
   })
   // --- 结束 ---
 
@@ -206,6 +339,23 @@ app.whenReady().then(() => {
   createSplashWindow()
   createWindow()
 
+  // --- 启动 Python 检测服务器 ---
+  startPythonServer()
+  // --- 结束 ---
+
+  // --- 注册全局 F11 快捷键（始终注册，但根据状态控制是否执行）---
+  globalShortcut.register('F11', () => {
+    console.log('[Main] F11 按下，当前启用状态:', isF11Enabled)
+    if (isF11Enabled && mainWindow && !mainWindow.isDestroyed()) {
+      const isFullScreen = mainWindow.isFullScreen()
+      mainWindow.setFullScreen(!isFullScreen)
+      console.log('[Main] F11 切换全屏:', !isFullScreen)
+    } else {
+      console.log('[Main] F11 被禁用，忽略操作')
+    }
+  })
+  console.log('[Main] F11 全局快捷键已注册')
+
   app.on('activate', function () {
     // On macOS it's common to re-create a window in the app when the
     // dock icon is clicked and there are no other windows open.
@@ -217,6 +367,7 @@ app.whenReady().then(() => {
 // for applications and their menu bar to stay active until the user quits
 // explicitly with Cmd + Q.
 app.on('window-all-closed', () => {
+  stopPythonServer() // 停止 Python 服务
   if (process.platform !== 'darwin') {
     app.quit()
   }
@@ -224,6 +375,7 @@ app.on('window-all-closed', () => {
 
 // 新增: 确保应用退出时注销所有快捷键
 app.on('will-quit', () => {
+  stopPythonServer() // 确保清理 Python 进程
   globalShortcut.unregisterAll()
 })
 

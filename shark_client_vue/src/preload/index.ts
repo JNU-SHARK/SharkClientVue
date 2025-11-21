@@ -41,6 +41,17 @@ const api: RobotAPI = {
   // --- 新增: 从 Worker 记录消息到主进程 ---
   logWorkerMessage: (message: string) => ipcRenderer.send('log-worker-message', message),
 
+  // --- 新增: 读取本地视频文件 ---
+  readVideoFile: (filePath: string) => ipcRenderer.invoke('read-video-file', filePath),
+
+  // --- Python 检测服务 API ---
+  detection: {
+    startServer: () => ipcRenderer.invoke('detection:start-server'),
+    stopServer: () => ipcRenderer.invoke('detection:stop-server'),
+    getStatus: () => ipcRenderer.invoke('detection:get-status')
+  },
+  // --- 结束 ---
+
   // --- 新增: 为渲染器提供安全的随机字节 ---
   getRandomBytes: (size: number) => {
     return crypto.randomBytes(size)
@@ -66,12 +77,27 @@ if (process.contextIsolated) {
   try {
     contextBridge.exposeInMainWorld('electron', electronAPI)
     contextBridge.exposeInMainWorld('api', api)
+    // Expose a small secureRandom API that returns a Uint8Array —
+    // this runs in preload (Node) and is safe to call from renderer.
+    contextBridge.exposeInMainWorld('secureRandom', {
+      getRandomValues: (size: number) => {
+        const buf = crypto.randomBytes(size)
+        return Uint8Array.from(buf)
+      }
+    })
   } catch (error) {
     console.error(error)
   }
 } else {
-  // @ts-ignore (define in dts)
+  // @ts-ignore - define in dts
   window.electron = electronAPI
-  // @ts-ignore (define in dts)
+  // @ts-ignore - define in dts
   window.api = api
+  // @ts-ignore - expose secureRandom to renderer
+  window.secureRandom = {
+    getRandomValues: (size: number) => {
+      const buf = crypto.randomBytes(size)
+      return Uint8Array.from(buf)
+    }
+  }
 }
