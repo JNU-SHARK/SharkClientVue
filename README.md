@@ -36,8 +36,12 @@ SharkClient 是一个为 RoboMaster 机器人比赛设计的自定义客户端�
 #### 🎬 Dashboard (主界面)
 
 - WebRTC P2P 视频流 (支持摄像头/视频文件)
+- **新**: 视频文件路径浏览选择器
 - 实时目标检测覆盖层
+- **新**: 带颜色的模块状态徽章 (相机/检测/通信)
+- **新**: 检测服务状态实时显示
 - 自定义准星和瞄准辅助
+- **新**: 准星预设保存/加载/删除
 - 枪口热量可视化
 - 弹道计算器
 
@@ -47,12 +51,16 @@ SharkClient 是一个为 RoboMaster 机器人比赛设计的自定义客户端�
 - **客户端绘制**: Canvas 高性能渲染
 - **智能颜色**: 自动红蓝队伍识别
 - **实时性**: 5 FPS 检测频率 (可调)
+- **新**: 跨组件状态同步 - Settings 启动服务器后 Dashboard 实时更新状态
 
 #### ⚙️ Settings (设置)
 
 - 机器人型号选择 (动态加载 YAML)
 - 网络配置 (IP 地址)
 - 串口设置
+- **新**: 文件路径浏览选择器
+- **新**: 手动控制后端服务器启动
+- **新**: 实时服务器状态显示 (带脉冲动画)
 - F11 全屏快捷键开关
 
 #### 📡 Telemetry (遥测)
@@ -108,6 +116,7 @@ npm run dev
 | `P`   | 打开/关闭设置菜单         |
 | `C`   | 连接/断开视频流           |
 | `D`   | 开启/关闭目标检测         |
+| `E`   | 打开准星设置              |
 | `F11` | 全屏切换 (需在设置中启用) |
 
 ### 基本操作流程
@@ -115,14 +124,16 @@ npm run dev
 1. **配置设置** (`P` 键)
    - 选择机器人型号
    - 设置 IP 地址和串口
+   - **新**: 点击“浏览”按钮选择 Python 工程路径
+   - **新**: 点击“启动服务器”手动启动检测服务
    - 启用 F11 快捷键 (可选)
 
 2. **连接视频流** (`C` 键)
    - 首次运行会请求摄像头权限
-   - 或在设置中选择本地视频文件
+   - **新**: 在设置中点击“浏览”选择本地视频文件
 
 3. **启用检测** (`D` 键)
-   - 自动启动 Python 检测服务器
+   - 确保服务器已启动 (查看状态徽章)
    - 实时绘制识别框
 
 ---
@@ -266,8 +277,10 @@ pip install -r requirements.txt
 
 | 文档                                                                 | 说明                   |
 | -------------------------------------------------------------------- | ---------------------- |
-| [QUICKSTART.md](./QUICKSTART.md)                                     | 快速上手目标检测功能   |
-| [DETECTION_INTEGRATION.md](./DETECTION_INTEGRATION.md)               | 完整的检测系统集成指南 |
+| [QUICKSTART.md](./docs/QUICKSTART.md)                                | 快速上手目标检测功能   |
+| [DETECTION_INTEGRATION.md](./docs/DETECTION_INTEGRATION.md)          | 完整的检测系统集成指南 |
+| [STATUS_BADGE_GUIDE.md](./docs/STATUS_BADGE_GUIDE.md)                | 全局状态徽章使用指南   |
+| [PROJECT_STRUCTURE.md](./docs/PROJECT_STRUCTURE.md)                  | 项目结构详解           |
 | [.github/copilot-instructions.md](./.github/copilot-instructions.md) | AI 代码助手开发规范    |
 
 ---

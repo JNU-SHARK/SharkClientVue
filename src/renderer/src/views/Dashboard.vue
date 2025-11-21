@@ -39,6 +39,12 @@ const videoFilePath = ref('e:\\download\\QQ20251121-132437.mp4')
 const cameraDevices = ref<MediaDeviceInfo[]>([])
 const selectedCameraId = ref<string>('')
 
+// 浏览视频文件
+const handleBrowseVideoFile = async (): Promise<void> => {
+  const path = await window.api.selectFile()
+  if (path) videoFilePath.value = path
+}
+
 let localStream: MediaStream | null = null
 let peer1: Peer.Instance | null = null
 let peer2: Peer.Instance | null = null
@@ -53,6 +59,24 @@ const detections = ref<Detection[]>([])
 const videoSize = ref({ width: 1280, height: 720 })
 const detectionServerStatus = ref<'stopped' | 'starting' | 'running' | 'error'>('stopped')
 let detectionInterval: number | null = null
+
+// 监听主进程服务器状态变化
+if (window.api?.onPythonServerStatus) {
+  window.api.onPythonServerStatus((status: string) => {
+    console.log('[Dashboard] 服务器状态变化:', status)
+    if (status === 'running') {
+      detectionServerStatus.value = 'running'
+    } else if (status === 'stopped') {
+      detectionServerStatus.value = 'stopped'
+      detectionEnabled.value = false
+      if (detectionInterval) {
+        clearInterval(detectionInterval)
+        detectionInterval = null
+      }
+      detections.value = []
+    }
+  })
+}
 
 async function toggleDetection() {
   if (detectionEnabled.value) {
@@ -200,6 +224,30 @@ const selectedTeam = computed<'red' | 'blue' | null>(() => {
   if (name.includes('红')) return 'red'
   if (name.includes('蓝')) return 'blue'
   return null
+})
+
+const cameraStatusClass = computed(() => {
+  const status = cameraStatus.value
+  if (status.includes('WebRTC') || status.includes('播放中')) return 'status-active'
+  if (status.includes('未连接')) return 'status-idle'
+  if (status.includes('错误') || status.includes('失败')) return 'status-error'
+  return 'status-warning'
+})
+
+const detectionStatusText = computed(() => {
+  if (detectionServerStatus.value === 'stopped') return '服务未启动'
+  if (detectionServerStatus.value === 'starting') return '服务启动中...'
+  if (detectionServerStatus.value === 'error') return '服务异常'
+  if (detectionEnabled.value) return `运行中 (检测${detections.value.length}个)`
+  return '服务已启动'
+})
+
+const detectionStatusClass = computed(() => {
+  if (detectionServerStatus.value === 'stopped') return 'status-idle'
+  if (detectionServerStatus.value === 'starting') return 'status-loading'
+  if (detectionServerStatus.value === 'error') return 'status-error'
+  if (detectionEnabled.value) return 'status-active'
+  return 'status-warning'
 })
 
 // ==================== WebRTC 控制 ====================
@@ -546,15 +594,18 @@ onDeactivated(() => {
     >
       <div class="small-body">
         <div class="status-row">
-          <span>相机:</span> <span class="value status-ok">{{ cameraStatus }}</span>
+          <span>相机:</span>
+          <span class="value status-badge" :class="cameraStatusClass">{{ cameraStatus }}</span>
         </div>
         <div class="status-row">
           <span>检测:</span>
-          <span class="value" :class="detectionEnabled ? 'status-ok' : ''">
-            {{ detectionEnabled ? `运行中 (${detections.length})` : '关闭' }}
+          <span class="value status-badge status-badge-with-dot" :class="detectionStatusClass">
+            {{ detectionStatusText }}
           </span>
         </div>
-        <div class="status-row"><span>通信:</span> <span class="value status-ok">良好</span></div>
+        <div class="status-row">
+          <span>通信:</span> <span class="value status-badge status-active">良好</span>
+        </div>
         <div class="status-row"><span>电源:</span> <span class="value">84%</span></div>
       </div>
     </HudPanel>
@@ -598,12 +649,15 @@ onDeactivated(() => {
               </div>
               <div v-if="videoSource === 'file'" class="form-item">
                 <label for="video-file">视频文件路径</label>
-                <input
-                  id="video-file"
-                  v-model="videoFilePath"
-                  type="text"
-                  placeholder="例: e:\\video.mp4"
-                />
+                <div class="path-input-group">
+                  <input
+                    id="video-file"
+                    v-model="videoFilePath"
+                    type="text"
+                    placeholder="例: e:\\video.mp4"
+                  />
+                  <button class="browse-btn" @click="handleBrowseVideoFile">浏览</button>
+                </div>
               </div>
               <div v-if="videoSource === 'camera'" class="form-item">
                 <label for="camera-device">摄像头设备</label>
@@ -625,7 +679,11 @@ onDeactivated(() => {
             <div class="settings-column">
               <div class="form-item">
                 <label for="robot-type">机器人类型</label>
-                <CustomSelect v-model="selectedRobot" :options="robotOptions" placeholder="选择机器人..." />
+                <CustomSelect
+                  v-model="selectedRobot"
+                  :options="robotOptions"
+                  placeholder="选择机器人..."
+                />
               </div>
             </div>
           </div>
@@ -633,9 +691,7 @@ onDeactivated(() => {
             <button class="modal-button-secondary" @click="isCrosshairSettingsVisible = true">
               自定义准星 (E)
             </button>
-            <button class="modal-button-secondary" @click="handleReload">
-              刷新界面
-            </button>
+            <button class="modal-button-secondary" @click="handleReload">刷新界面</button>
             <button class="modal-button-primary" @click="connect">连接</button>
           </div>
         </div>
@@ -835,6 +891,7 @@ onDeactivated(() => {
 .status-row:last-child {
   border-bottom: none;
 }
+
 .hp-row {
   display: flex;
   justify-content: space-between;
@@ -918,5 +975,42 @@ onDeactivated(() => {
 
 .radio-item span {
   font-size: 13px;
+}
+
+/* 路径输入框组样式 */
+.path-input-group {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.path-input-group input {
+  flex: 1;
+  padding: 8px 10px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  color: #fff;
+  border-radius: 6px;
+}
+
+.browse-btn {
+  padding: 8px 16px;
+  border-radius: 6px;
+  border: none;
+  background-color: #3b82f6;
+  color: white;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s;
+  white-space: nowrap;
+}
+
+.browse-btn:hover {
+  background-color: #2563eb;
+}
+
+.browse-btn:active {
+  transform: scale(0.98);
 }
 </style>

@@ -77,6 +77,7 @@ shark_client_vue/
 **文件**: `src/main/index.ts`
 
 **职责**:
+
 - 窗口生命周期管理
 - Python 子进程管理（AI 检测服务）
 - IPC 通信处理
@@ -84,6 +85,7 @@ shark_client_vue/
 - 系统级功能（全局快捷键、协议注册）
 
 **关键功能**:
+
 - `createWindow()`: 创建主窗口
 - `startPythonServer()`: 启动检测服务
 - `stopPythonServer()`: 停止检测服务（使用 taskkill 强制终止进程树）
@@ -94,11 +96,13 @@ shark_client_vue/
 **文件**: `src/preload/index.ts`, `src/preload/index.d.ts`
 
 **职责**:
+
 - 通过 `contextBridge` 安全暴露 API 给渲染器
 - 提供 IPC 通信桥接
 - 提供安全的随机数生成（WebRTC 需要）
 
 **暴露的 API**:
+
 - `window.api.*`: 应用功能 API
 - `window.electron.*`: Electron 工具 API
 - `window.secureRandom.*`: 安全随机数 API
@@ -138,6 +142,26 @@ shark_client_vue/
 - **ConfirmationDialog**: 确认对话框
 
 ## 数据流
+
+### 跨组件状态同步
+
+**服务器状态广播机制**：
+
+```
+Settings.vue (启动服务器)
+    ↓ IPC invoke
+主进程 (startPythonServer)
+    ↓ webContents.send (广播)
+Dashboard.vue (状态监听)
+    ↓ 更新 detectionServerStatus
+状态徽章实时显示
+```
+
+**实现方式**：
+
+- 主进程：通过 `mainWindow.webContents.send('python-server-status', status)` 广播
+- 预加载层：暴露 `onPythonServerStatus(callback)` 监听方法
+- 渲染器：组件通过 `window.api.onPythonServerStatus()` 订阅状态变化
 
 ### WebRTC 视频流
 

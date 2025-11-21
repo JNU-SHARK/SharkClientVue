@@ -56,28 +56,45 @@ const robotTypes = yaml.load(
 // --- 结束 ---
 
 // --- Python 检测服务子进程管理 ---
+// --- 新增: 选择本地文件/文件夹 ---
+import { dialog } from 'electron'
+
+ipcMain.handle('select-directory', async () => {
+  const result = await dialog.showOpenDialog({
+    properties: ['openDirectory']
+  })
+  if (result.canceled || !result.filePaths.length) return ''
+  return result.filePaths[0]
+})
+
+ipcMain.handle('select-file', async () => {
+  const result = await dialog.showOpenDialog({
+    properties: ['openFile']
+  })
+  if (result.canceled || !result.filePaths.length) return ''
+  return result.filePaths[0]
+})
 let pythonProcess: ChildProcess | null = null
 const PYTHON_SERVER_PORT = 8000 // FastAPI 默认端口
 
-function startPythonServer(): void {
-  // Python 项目路径 - 使用绝对路径
-  const pythonProjectPath = 'e:\\desktop\\WebVision\\RM2025-Radar-Algorithm'
-
+function startPythonServer(pythonProjectPath: string): void {
+  if (!pythonProjectPath || typeof pythonProjectPath !== 'string') {
+    console.error('[Main] Python 项目路径无效')
+    return
+  }
   console.log('[Main] 启动 Python 检测服务器 (FastAPI)...')
   console.log('[Main] Python 项目路径:', pythonProjectPath)
   console.log('[Main] 工作目录存在:', existsSync(pythonProjectPath))
 
   try {
-    // 使用 test_server.py 测试服务器（不依赖复杂模型）
     const serverPath = join(pythonProjectPath, 'server/test_server.py')
     console.log('[Main] 服务器文件:', serverPath)
     console.log('[Main] 服务器文件存在:', existsSync(serverPath))
 
-    // 使用完整的 python 路径或通过 shell 执行
     pythonProcess = spawn('python', ['server/test_server.py'], {
       cwd: pythonProjectPath,
       stdio: ['ignore', 'pipe', 'pipe'],
-      shell: true, // 使用 shell 来解析 python 命令
+      shell: true,
       windowsHide: true
     })
 
@@ -85,36 +102,61 @@ function startPythonServer(): void {
       const msg = data.toString().trim()
       console.log('[Python Server]', msg)
     })
-
     pythonProcess.stderr?.on('data', (data) => {
       const msg = data.toString().trim()
       console.error('[Python Server Error]', msg)
     })
-
     pythonProcess.on('error', (error) => {
       console.error('[Main] Python 进程启动失败:', error.message)
     })
-
     pythonProcess.on('close', (code) => {
       console.log(`[Main] Python 服务器进程退出，代码: ${code}`)
       pythonProcess = null
     })
-
     if (pythonProcess.pid) {
       console.log('[Main] Python 服务器启动成功，PID:', pythonProcess.pid)
     } else {
       console.log('[Main] Python 服务器已启动（PID 未知）')
     }
+    // 保存路径到设置文件
+    const settings = readSettings()
+    settings.pythonProjectPath = pythonProjectPath
+    writeSettings(settings)
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error)
     console.error('[Main] 启动 Python 服务器失败:', errorMessage)
   }
 }
+// --- 新增: 通过 IPC 启动服务器 ---
+ipcMain.handle('start-python-server', async (_event, pythonProjectPath: string) => {
+  stopPythonServer()
+  startPythonServer(pythonProjectPath)
+
+  // 广播服务器状态给所有窗口（仅在窗口未销毁时）
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    try {
+      mainWindow.webContents.send('python-server-status', 'running')
+    } catch {
+      console.warn('[Main] 无法发送服务器状态（窗口可能已销毁）')
+    }
+  }
+
+  return { success: true }
+})
 
 function stopPythonServer(): void {
   if (pythonProcess) {
     console.log('[Main] 停止 Python 检测服务器...')
     const pid = pythonProcess.pid
+
+    // 广播服务器停止状态（仅在窗口未销毁时）
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      try {
+        mainWindow.webContents.send('python-server-status', 'stopped')
+      } catch {
+        console.warn('[Main] 无法发送服务器状态（窗口可能已销毁）')
+      }
+    }
 
     // Windows 上使用 taskkill 强制终止进程树
     if (process.platform === 'win32' && pid) {
@@ -327,7 +369,8 @@ function createWindow(): void {
   // --- Python 检测服务 IPC ---
   ipcMain.handle('detection:start-server', async () => {
     if (!pythonProcess) {
-      startPythonServer()
+      // startPythonServer 现在需要路径参数，若无则传空字符串或从设置读取
+      // startPythonServer(settings.pythonServerPath || '')
       // 等待服务器启动
       await new Promise((resolve) => setTimeout(resolve, 3000))
       return { success: true, port: PYTHON_SERVER_PORT }
@@ -444,9 +487,7 @@ app.whenReady().then(() => {
   createSplashWindow()
   createWindow()
 
-  // --- 启动 Python 检测服务器 ---
-  startPythonServer()
-  // --- 结束 ---
+  // --- 启动 Python 检测服务器（已改为手动启动） ---
 
   // --- 注册全局 F11 快捷键（始终注册，但根据状态控制是否执行）---
   globalShortcut.register('F11', () => {

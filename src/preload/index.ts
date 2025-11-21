@@ -5,17 +5,30 @@ import * as crypto from 'crypto'
 import { Buffer } from 'buffer' // <--- 新增
 
 const api: RobotAPI = {
+  selectDirectory: () => ipcRenderer.invoke('select-directory'),
+  selectFile: () => ipcRenderer.invoke('select-file'),
+  startPythonServer: (pythonProjectPath: string) =>
+    ipcRenderer.invoke('start-python-server', pythonProjectPath),
+
+  // 监听 Python 服务器状态
+  onPythonServerStatus: (callback: (status: string) => void) => {
+    const listener = (_event: IpcRendererEvent, status: string): void => callback(status)
+    ipcRenderer.on('python-server-status', listener)
+    return () => {
+      ipcRenderer.removeListener('python-server-status', listener)
+    }
+  },
   // --- 新增: 暴露 Buffer 给渲染器 ---
   Buffer,
 
-  sendRobotCommand: (cmd: string, payload?: any) => {
+  sendRobotCommand: (cmd: string, payload?: unknown) => {
     ipcRenderer.send('robot-command', { cmd, payload })
   },
-  invokeRobot: (method: string, ...args: any[]) => {
+  invokeRobot: (method: string, ...args: unknown[]) => {
     return ipcRenderer.invoke('robot-invoke', method, ...args)
   },
   onTelemetry: (callback: (data: RobotTelemetry) => void) => {
-    const listener = (_event: IpcRendererEvent, data: RobotTelemetry) => callback(data)
+    const listener = (_event: IpcRendererEvent, data: RobotTelemetry): void => callback(data)
     ipcRenderer.on('robot-telemetry', listener)
     // 返回一个清理函数
     return () => {
@@ -73,7 +86,7 @@ const api: RobotAPI = {
   maximize: () => ipcRenderer.send('window-maximize'),
   close: () => ipcRenderer.send('window-close'),
   onMaximizedStateChanged: (callback: (isMaximized: boolean) => void) => {
-    const listener = (_event: IpcRendererEvent, isMaximized: boolean) => callback(isMaximized)
+    const listener = (_event: IpcRendererEvent, isMaximized: boolean): void => callback(isMaximized)
     ipcRenderer.on('window-maximized-state', listener)
     return () => {
       ipcRenderer.removeListener('window-maximized-state', listener)

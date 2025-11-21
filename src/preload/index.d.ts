@@ -9,6 +9,10 @@ export interface RobotTelemetry {
 }
 
 export interface RobotAPI {
+  selectDirectory: () => Promise<string>
+  selectFile: () => Promise<string>
+  startPythonServer: (pythonProjectPath: string) => Promise<{ success: boolean }>
+  onPythonServerStatus: (callback: (status: string) => void) => () => void
   Buffer: typeof Buffer // <--- 新增
   sendRobotCommand: (cmd: string, payload?: unknown) => void
   invokeRobot: (method: string, ...args: unknown[]) => Promise<unknown>

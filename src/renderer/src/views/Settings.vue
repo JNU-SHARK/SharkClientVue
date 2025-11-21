@@ -32,6 +32,33 @@
         </div>
       </div>
 
+      <!-- 后端服务器设置 -->
+      <div class="settings-section">
+        <h3 class="section-title">后端服务器</h3>
+        <div class="form-group">
+          <label for="python-path">Python 工程路径</label>
+          <div class="path-input-group">
+            <input
+              type="text"
+              id="python-path"
+              v-model="pythonProjectPath"
+              placeholder="如 e:\\desktop\\WebVision\\RM2025-Radar-Algorithm"
+            />
+            <button class="browse-btn" @click="handleBrowsePythonPath">浏览</button>
+          </div>
+        </div>
+        <div class="server-control-row">
+          <button class="server-btn" @click="handleStartPythonServer">启动服务器</button>
+          <span
+            v-if="serverStatus"
+            class="status-badge status-badge-with-dot"
+            :class="serverStatusClass"
+          >
+            {{ serverStatus }}
+          </span>
+        </div>
+      </div>
+
       <!-- 版本信息 -->
       <div class="settings-section">
         <h3 class="section-title">客户端版本</h3>
@@ -57,7 +84,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref, watch, computed } from 'vue'
 import Versions from '../components/Versions.vue'
 import ConfirmationDialog from '../components/ConfirmationDialog.vue'
 
@@ -65,6 +92,21 @@ const robotHost = ref<string>('192.168.1.100')
 const telemetryPort = ref<number>(8001)
 const isExitDialogVisible = ref(false)
 const isF11Enabled = ref(false)
+const pythonProjectPath = ref('')
+const serverStatus = ref('')
+
+const handleBrowsePythonPath = async (): Promise<void> => {
+  const path = await window.api.selectDirectory()
+  if (path) pythonProjectPath.value = path
+}
+
+const serverStatusClass = computed(() => {
+  const status = serverStatus.value
+  if (status.includes('已启动')) return 'status-success'
+  if (status.includes('正在启动')) return 'status-loading'
+  if (status.includes('失败') || status.includes('错误')) return 'status-error'
+  return 'status-warning'
+})
 
 // 监听 F11 状态变化并同步到主进程
 watch(
@@ -90,6 +132,24 @@ const handleExitConfirm = () => {
 
 const handleExitCancel = () => {
   isExitDialogVisible.value = false
+}
+
+async function handleStartPythonServer() {
+  if (!pythonProjectPath.value.trim()) {
+    serverStatus.value = '请输入有效的工程路径'
+    return
+  }
+  serverStatus.value = '正在启动...'
+  try {
+    const result = await window.api.startPythonServer(pythonProjectPath.value.trim())
+    if (result.success) {
+      serverStatus.value = '服务器已启动'
+    } else {
+      serverStatus.value = '启动失败'
+    }
+  } catch (e) {
+    serverStatus.value = '启动失败: ' + (e?.message || e)
+  }
 }
 </script>
 
@@ -250,5 +310,90 @@ const handleExitCancel = () => {
 
 .exit-btn:active {
   transform: translateY(0);
+}
+
+.server-btn {
+  padding: 10px 20px;
+  border-radius: 6px;
+  border: none;
+  background-color: #007bff;
+  color: white;
+  font-weight: 500;
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.2s;
+  box-shadow: 0 2px 8px rgba(0, 123, 255, 0.3);
+}
+
+.server-btn:hover {
+  background-color: #0056b3;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 123, 255, 0.4);
+}
+
+.server-btn:active {
+  transform: translateY(0);
+}
+
+/* 路径输入框组样式 */
+.path-input-group {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.path-input-group input {
+  flex: 1;
+  padding: 10px 14px;
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #fff;
+  border-radius: 6px;
+  font-size: 14px;
+  transition: all 0.2s;
+}
+
+.path-input-group input:focus {
+  outline: none;
+  border-color: rgba(255, 255, 255, 0.3);
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.browse-btn {
+  padding: 10px 20px;
+  border-radius: 6px;
+  border: none;
+  background-color: #3b82f6;
+  color: white;
+  font-weight: 500;
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.2s;
+  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.3);
+  white-space: nowrap;
+}
+
+.browse-btn:hover {
+  background-color: #2563eb;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
+}
+
+.browse-btn:active {
+  transform: translateY(0);
+}
+
+/* 服务器控制行样式 */
+.server-control-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.server-status {
+  margin-top: 8px;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.7);
 }
 </style>

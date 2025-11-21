@@ -25,7 +25,7 @@ peer2.on('signal', (data) => peer1.signal(data))
 
 ### AI 检测集成
 
-主进程启动 Python FastAPI 服务器（`startPythonServer()`），渲染器通过 HTTP 发送视频帧：
+主进程通过 IPC 接受用户路径后启动 Python FastAPI 服务器（`startPythonServer(path)`），渲染器通过 HTTP 发送视频帧：
 
 ```typescript
 // Dashboard.vue: 捕获帧 -> Base64 -> POST /detect
@@ -37,6 +37,27 @@ const result = await fetch('http://127.0.0.1:8000/detect', {
 ```
 
 检测框由 `DetectionOverlay.vue` 在 Canvas 上绘制，颜色根据 `team` 字段自动映射（红/蓝/中立）。
+
+**新功能**：
+
+- 用户手动控制后端服务器启动（非自动）
+- 实时服务器状态显示：未启动/启动中/已启动/运行中/异常
+- 带脉冲动画的状态徽章
+- **跨组件状态同步**：主进程通过 IPC 广播服务器状态给所有窗口
+
+```typescript
+// 主进程启动/停止服务器时广播状态
+if (mainWindow) {
+  mainWindow.webContents.send('python-server-status', 'running')
+}
+
+// Dashboard.vue 监听状态变化
+if (window.api?.onPythonServerStatus) {
+  window.api.onPythonServerStatus((status: string) => {
+    detectionServerStatus.value = status
+  })
+}
+```
 
 ### 设置持久化
 
@@ -62,7 +83,77 @@ function writeSettings(data: Record<string, unknown>): void {
 3. **类型声明** (`src/preload/index.d.ts`): 同步更新 `RobotAPI` 接口
 4. **渲染器**: 调用 `window.api.yourMethod()`
 
-**示例**（读取边界框）：
+**示例**（文件/文件夹选择）：
+
+```typescript
+// main/index.ts
+ipcMain.handle('select-directory', async () => {
+  const result = await dialog.showOpenDialog({ properties: ['openDirectory'] })
+  if (result.canceled || !result.filePaths.length) return ''
+  return result.filePaths[0]
+})
+
+ipcMain.handle('select-file', async () => {
+  const result = await dialog.showOpenDialog({ properties: ['openFile'] })
+  if (result.canceled || !result.filePaths.length) return ''
+  return result.filePaths[0]
+})
+
+// preload/index.ts
+const api: RobotAPI = {
+  selectDirectory: () => ipcRenderer.invoke('select-directory'),
+  selectFile: () => ipcRenderer.invoke('select-file')
+}
+
+// preload/index.d.ts
+export interface RobotAPI {
+  selectDirectory: () => Promise<string>
+  selectFile: () => Promise<string>
+}
+```
+
+**示例**（事件监听 - 服务器状态广播）：
+
+```typescript
+// main/index.ts - 主进程广播事件
+ipcMain.handle('start-python-server', async (_event, pythonProjectPath: string) => {
+  stopPythonServer()
+  startPythonServer(pythonProjectPath)
+
+  // 广播状态给所有窗口
+  if (mainWindow) {
+    mainWindow.webContents.send('python-server-status', 'running')
+  }
+
+  return { success: true }
+})
+
+// preload/index.ts - 暴露监听方法
+const api: RobotAPI = {
+  onPythonServerStatus: (callback: (status: string) => void) => {
+    const listener = (_event: IpcRendererEvent, status: string): void => callback(status)
+    ipcRenderer.on('python-server-status', listener)
+    return () => {
+      ipcRenderer.removeListener('python-server-status', listener)
+    }
+  }
+}
+
+// preload/index.d.ts - 类型声明
+export interface RobotAPI {
+  onPythonServerStatus: (callback: (status: string) => void) => () => void
+}
+
+// Dashboard.vue - 渲染器监听
+if (window.api?.onPythonServerStatus) {
+  window.api.onPythonServerStatus((status: string) => {
+    console.log('[服务器状态变化]', status)
+    detectionServerStatus.value = status
+  })
+}
+```
+
+**示例**（边界框数据）：
 
 ```typescript
 // main/index.ts
