@@ -2,8 +2,6 @@
 
 <img src="resources/SHARK_pre.png" alt="SharkClient Logo" width="400"/>
 
-# 🦈 SharkClient
-
 **基于 Electron + Vue 3 的 RoboMaster 比赛客户端**
 
 [![Electron](https://img.shields.io/badge/Electron-38.1.2-blue.svg)](https://www.electronjs.org/)
