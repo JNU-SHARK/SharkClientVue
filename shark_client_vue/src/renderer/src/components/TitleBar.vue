@@ -31,11 +31,19 @@ onUnmounted(() => {
         <svg width="12" height="12" viewBox="0 0 12 12"><path d="M0 5 H 12 V 7 H 0 Z"></path></svg>
       </button>
       <button class="control-btn" @click="maximize" title="Maximize">
-        <svg v-if="!isMaximized" width="12" height="12" viewBox="0 0 12 12"><path d="M2 2 H 10 V 10 H 2 Z M 0 0 H 12 V 12 H 0 Z" fill-rule="evenodd"></path></svg>
-        <svg v-else width="12" height="12" viewBox="0 0 12 12"><path d="M4 0 H 12 V 8 H 10 V 2 H 4 Z M 0 4 H 8 V 12 H 0 Z"></path></svg>
+        <svg v-if="!isMaximized" width="12" height="12" viewBox="0 0 12 12">
+          <path d="M2 2 H 10 V 10 H 2 Z M 0 0 H 12 V 12 H 0 Z" fill-rule="evenodd"></path>
+        </svg>
+        <svg v-else width="12" height="12" viewBox="0 0 12 12">
+          <path d="M4 0 H 12 V 8 H 10 V 2 H 4 Z M 0 4 H 8 V 12 H 0 Z"></path>
+        </svg>
       </button>
       <button class="control-btn close" @click="close" title="Close">
-        <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.22 0 L0 2.22 L3.78 6 L0 9.78 L2.22 12 L6 8.22 L9.78 12 L12 9.78 L8.22 6 L12 2.22 L9.78 0 L6 3.78 Z"></path></svg>
+        <svg width="12" height="12" viewBox="0 0 12 12">
+          <path
+            d="M2.22 0 L0 2.22 L3.78 6 L0 9.78 L2.22 12 L6 8.22 L9.78 12 L12 9.78 L8.22 6 L12 2.22 L9.78 0 L6 3.78 Z"
+          ></path>
+        </svg>
       </button>
     </div>
   </div>

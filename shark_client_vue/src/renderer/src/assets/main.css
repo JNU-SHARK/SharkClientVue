@@ -1,1 +1,83 @@
 @import './base.css';
+
+:root {
+  --color-background: #111827;
+  --color-background-soft: #1f2937;
+  --color-background-mute: #374151;
+
+  --color-border: rgba(128, 128, 128, 0.25);
+  --color-border-hover: rgba(128, 128, 128, 0.5);
+
+  --color-heading: #e5e7eb;
+  --color-text: #d1d5db;
+
+  --success-color: #4ade80;
+  --warning-color: #f59e0b;
+  --danger-color: #f43f5e;
+}
+
+/* semantic color variables for this project */
+:root {
+  --color-accent: #3b82f6;
+  --color-accent-hover: #2563eb;
+  --color-accent-active: #1d4ed8;
+
+  --color-muted: #6b7280;
+  --color-muted-hover: #4b5563;
+  --color-muted-active: #374151;
+
+  --color-border-muted: rgba(107, 114, 128, 0.5);
+  --color-border-accent: rgba(59, 130, 246, 0.5);
+}
+
+/* --- New: Custom Scrollbar Styles --- */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.25);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+body {
+  min-height: 100vh;
+  color: var(--color-text);
+  background: var(--color-background);
+  transition:
+    color 0.5s,
+    background-color 0.5s;
+  line-height: 1.6;
+  font-family:
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Roboto,
+    Oxygen,
+    Ubuntu,
+    Cantarell,
+    'Fira Sans',
+    'Droid Sans',
+    'Helvetica Neue',
+    sans-serif;
+  font-size: 15px;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}

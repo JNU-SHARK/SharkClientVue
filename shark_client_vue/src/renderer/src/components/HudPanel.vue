@@ -1,71 +1,241 @@
 <!-- filepath: e:\desktop\SharkClientVue\shark_client_vue\src\renderer\src\components\HudPanel.vue -->
 <script setup lang="ts">
-import { ref, computed, onUnmounted } from 'vue'
+import { ref, computed, onUnmounted, reactive, onMounted } from 'vue'
+import { registerPanel, unregisterPanel, panels } from '../store/panels'
 
 const props = defineProps({
   title: String,
   team: String as () => 'red' | 'blue' | null,
-  locked: Boolean
+  initialStyle: {
+    type: Object as () => {
+      top?: string
+      left?: string
+      right?: string
+      bottom?: string
+      width?: string
+    },
+    required: true
+  }
 })
 
 const isCollapsed = ref(false)
-const position = ref({ x: 0, y: 0 })
+const isPinned = ref(false)
+const position = reactive({
+  top: 'auto',
+  left: 'auto',
+  right: 'auto',
+  bottom: 'auto',
+  width: 'auto'
+})
+const rootEl = ref<HTMLDivElement | null>(null)
+const snappedSide = ref<'left' | 'right' | null>(null)
 
-const dragState = ref({
+const dragState = reactive({
   active: false,
-  initialHudPos: { x: 0, y: 0 },
+  initialPanelPos: { top: 0, left: 0 },
   initialMousePos: { x: 0, y: 0 }
 })
 
-const isDraggable = computed(() => !props.locked)
+const isDraggable = computed(() => !isPinned.value)
 
-const startDrag = (event: MouseEvent) => {
-  if (!isDraggable.value) return
+const startDrag = (event: MouseEvent): void => {
+  if (!isDraggable.value || !rootEl.value) return
   event.preventDefault()
-  dragState.value = {
-    active: true,
-    initialHudPos: { ...position.value },
-    initialMousePos: { x: event.clientX, y: event.clientY }
-  }
+  snappedSide.value = null
+
+  const panelRect = rootEl.value.getBoundingClientRect()
+  const parentEl = rootEl.value.offsetParent as HTMLElement | null
+  if (!parentEl) return
+  const parentRect = parentEl.getBoundingClientRect()
+
+  const initialTop = panelRect.top - parentRect.top
+  const initialLeft = panelRect.left - parentRect.left
+
+  // 记录初始状态
+  dragState.initialPanelPos = { top: initialTop, left: initialLeft }
+  dragState.initialMousePos = { x: event.clientX, y: event.clientY }
+
+  // 修复点：标记拖拽已激活，关闭过渡，禁用选中
+  dragState.active = true
+  rootEl.value.style.transition = 'none'
+  document.body.style.userSelect = 'none'
+
+  position.right = 'auto'
+  position.bottom = 'auto'
+  position.top = `${initialTop}px`
+  position.left = `${initialLeft}px`
+
   window.addEventListener('mousemove', onDrag)
   window.addEventListener('mouseup', stopDrag)
 }
 
-const onDrag = (event: MouseEvent) => {
-  if (!dragState.value.active) return
-  const dx = event.clientX - dragState.value.initialMousePos.x
-  const dy = event.clientY - dragState.value.initialMousePos.y
-  position.value = {
-    x: dragState.value.initialHudPos.x + dx,
-    y: dragState.value.initialHudPos.y + dy
+const onDrag = (event: MouseEvent): void => {
+  if (!dragState.active || !rootEl.value) return
+
+  const dx = event.clientX - dragState.initialMousePos.x
+  const dy = event.clientY - dragState.initialMousePos.y
+
+  const parentEl = rootEl.value.offsetParent as HTMLElement | null
+  if (!parentEl) return
+  const parentRect = parentEl.getBoundingClientRect()
+
+  const newLeft = dragState.initialPanelPos.left + dx
+  const newTop = dragState.initialPanelPos.top + dy
+
+  // --- 碰撞检测 ---
+  const currentRect = rootEl.value.getBoundingClientRect()
+  const futureRect = {
+    left: newLeft,
+    top: newTop,
+    right: newLeft + currentRect.width,
+    bottom: newTop + currentRect.height,
+    width: currentRect.width,
+    height: currentRect.height
+  }
+
+  let collision = false
+  for (const otherPanelRef of panels) {
+    const otherEl = otherPanelRef.value
+    // 跳过自身
+    if (otherEl === rootEl.value || !otherEl) continue
+
+    const otherRect = otherEl.getBoundingClientRect()
+
+    // 简单的 AABB 碰撞检测
+    if (
+      futureRect.left < otherRect.right &&
+      futureRect.right > otherRect.left &&
+      futureRect.top < otherRect.bottom &&
+      futureRect.bottom > otherRect.top
+    ) {
+      collision = true
+      break
+    }
+  }
+
+  // 如果没有碰撞，则更新位置
+  if (!collision) {
+    const maxLeft = Math.max(0, parentRect.width - (rootEl.value.offsetWidth || 0))
+    const maxTop = Math.max(0, parentRect.height - (rootEl.value.offsetHeight || 0))
+
+    position.left = `${Math.min(Math.max(0, Math.round(newLeft)), Math.round(maxLeft))}px`
+    position.top = `${Math.min(Math.max(0, Math.round(newTop)), Math.round(maxTop))}px`
   }
 }
 
-const stopDrag = () => {
-  if (!dragState.value.active) return
-  dragState.value.active = false
+const stopDrag = (): void => {
+  if (!dragState.active || !rootEl.value) return
+
+  // 清理工作
+  dragState.active = false
+  rootEl.value.style.transition = ''
+  document.body.style.userSelect = ''
   window.removeEventListener('mousemove', onDrag)
   window.removeEventListener('mouseup', stopDrag)
+
+  const currentRect = rootEl.value.getBoundingClientRect()
+  const windowWidth = window.innerWidth
+  const SNAP_MARGIN = 20
+
+  // 1. 计算潜在的吸附目标位置
+  let targetLeft: number
+  let targetSide: 'left' | 'right'
+
+  if (currentRect.left + currentRect.width / 2 < windowWidth / 2) {
+    targetLeft = SNAP_MARGIN
+    targetSide = 'left'
+  } else {
+    targetLeft = windowWidth - currentRect.width - SNAP_MARGIN
+    targetSide = 'right'
+  }
+
+  // 2. 检查该目标位置是否会与其他面板碰撞
+  const futureSnapRect = {
+    left: targetLeft,
+    top: currentRect.top, // Y 轴位置在吸附时不变
+    right: targetLeft + currentRect.width,
+    bottom: currentRect.top + currentRect.height
+  }
+
+  let collision = false
+  for (const otherPanelRef of panels) {
+    const otherEl = otherPanelRef.value
+    if (otherEl === rootEl.value || !otherEl) continue // 跳过自身
+
+    const otherRect = otherEl.getBoundingClientRect()
+    if (
+      futureSnapRect.left < otherRect.right &&
+      futureSnapRect.right > otherRect.left &&
+      futureSnapRect.top < otherRect.bottom &&
+      futureSnapRect.bottom > otherRect.top
+    ) {
+      collision = true
+      break
+    }
+  }
+
+  // 3. 仅在没有碰撞时才执行吸附
+  if (!collision) {
+    position.left = `${targetLeft}px`
+    position.right = 'auto'
+    snappedSide.value = targetSide
+  } else {
+    // 如果吸附位置有碰撞，则不执行任何操作，面板停留在当前位置
+    snappedSide.value = null // 清除吸附状态
+  }
 }
 
-onUnmounted(stopDrag)
+onMounted(() => {
+  Object.assign(position, props.initialStyle)
+  if (props.initialStyle.left) {
+    snappedSide.value = 'left'
+  } else if (props.initialStyle.right) {
+    snappedSide.value = 'right'
+  }
+  registerPanel(rootEl)
+})
+
+onUnmounted(() => {
+  stopDrag()
+  unregisterPanel(rootEl)
+})
 </script>
 
 <template>
   <div
+    ref="rootEl"
     class="hud"
     :class="{
       collapsed: isCollapsed,
+      pinned: isPinned,
       'team-red': team === 'red',
-      'team-blue': team === 'blue'
+      'team-blue': team === 'blue',
+      'snapped-left': snappedSide === 'left',
+      'snapped-right': snappedSide === 'right'
     }"
-    :style="{ transform: `translate(${position.x}px, ${position.y}px)` }"
+    :style="position"
   >
     <div class="hud-header" :class="{ draggable: isDraggable }" @mousedown.left="startDrag">
       <div class="hud-title">{{ title }}</div>
-      <button @click="isCollapsed = !isCollapsed" class="collapse-btn" title="折叠/展开">
-        <span class="chevron"></span>
-      </button>
+      <div class="header-buttons">
+        <button
+          class="pin-btn"
+          :class="{ active: isPinned }"
+          title="固定/取消固定"
+          @click="isPinned = !isPinned"
+          @mousedown.stop
+        >
+          <span class="pin-icon"></span>
+        </button>
+        <button
+          class="collapse-btn"
+          title="折叠/展开"
+          @click="isCollapsed = !isCollapsed"
+          @mousedown.stop
+        >
+          <span class="chevron"></span>
+        </button>
+      </div>
     </div>
     <div class="hud-body">
       <slot></slot>
@@ -74,76 +244,88 @@ onUnmounted(stopDrag)
 </template>
 
 <style scoped>
-/* HUD 公共样式 - 圆角矩形 */
 .hud {
-  width: 100%;
-  min-width: 260px;
-  border-radius: 12px; /* 圆角矩形 */
+  position: absolute;
+  min-width: 220px;
+  border-radius: 12px;
   color: #fff;
   background-color: rgba(25, 28, 38, 0.3);
   backdrop-filter: blur(30px) saturate(1.2);
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.05);
-  overflow: hidden; /* 隐藏超出部分 */
-  transition: max-height 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-  max-height: 200px;
+  overflow: hidden;
   padding: 0;
-  position: relative;
+  z-index: 60;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
+
 .hud.collapsed {
   max-height: 48px;
 }
-
-/* 标题栏 */
 .hud-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   height: 48px;
   padding: 0 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
-.hud-header.draggable {
-  cursor: grab;
-}
-.hud-header.draggable:active {
-  cursor: grabbing;
+.hud.collapsed .hud-header {
+  border-bottom-color: transparent;
 }
 .hud-title {
   font-size: 16px;
   font-weight: 600;
   user-select: none;
+  flex-grow: 1;
+  height: 100%;
+  display: flex;
+  align-items: center;
 }
-
-/* 内容区 */
+.hud-title.draggable {
+  cursor: grab;
+}
+.hud-title.draggable:active {
+  cursor: grabbing;
+}
 .hud-body {
-  padding: 0 16px 16px 16px;
-  transition: opacity 0.2s ease-out;
+  padding: 16px;
 }
-.hud.collapsed .hud-body {
-  opacity: 0;
-  pointer-events: none;
-  display: none;
+.header-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
-
-/* 折叠按钮 */
+.pin-btn,
 .collapse-btn {
   width: 28px;
   height: 28px;
+  border-radius: 50%;
   border: none;
   background: rgba(255, 255, 255, 0.05);
   color: #fff;
-  border-radius: 50%;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   transition: background-color 0.2s;
 }
+.pin-btn:hover,
 .collapse-btn:hover {
   background: rgba(255, 255, 255, 0.1);
 }
-
-/* 雪佛龙图标 (Chevron) */
+.pin-icon {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: rgba(255, 255, 255, 0.4);
+  transition: all 0.2s;
+}
+.pin-btn.active .pin-icon {
+  background-color: #60a5fa;
+  box-shadow: 0 0 8px #60a5fa;
+}
 .chevron {
   display: inline-block;
   width: 8px;
@@ -157,8 +339,6 @@ onUnmounted(stopDrag)
 .hud.collapsed .chevron {
   transform: rotate(-135deg);
 }
-
-/* 队伍颜色 */
 .hud .hud-title {
   color: #ff9fb0;
 }

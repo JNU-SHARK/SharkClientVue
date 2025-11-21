@@ -1,8 +1,13 @@
 import { contextBridge, ipcRenderer, IpcRendererEvent } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { RobotAPI, RobotTelemetry } from './index.d'
+import * as crypto from 'crypto'
+import { Buffer } from 'buffer' // <--- 新增
 
 const api: RobotAPI = {
+  // --- 新增: 暴露 Buffer 给渲染器 ---
+  Buffer,
+
   sendRobotCommand: (cmd: string, payload?: any) => {
     ipcRenderer.send('robot-command', { cmd, payload })
   },
@@ -18,6 +23,12 @@ const api: RobotAPI = {
     }
   },
 
+  // --- 新增: 边界框数据持久化 API ---
+  getBoundaryCorners: () => ipcRenderer.invoke('get-boundary-corners'),
+  setBoundaryCorners: (corners: { x: number; y: number }[]) =>
+    ipcRenderer.send('set-boundary-corners', corners),
+  // --- 结束 ---
+
   // --- 新增: 获取应用信息的方法 ---
   getAppInfo: () => ipcRenderer.invoke('get-app-info'),
 
@@ -29,6 +40,11 @@ const api: RobotAPI = {
 
   // --- 新增: 从 Worker 记录消息到主进程 ---
   logWorkerMessage: (message: string) => ipcRenderer.send('log-worker-message', message),
+
+  // --- 新增: 为渲染器提供安全的随机字节 ---
+  getRandomBytes: (size: number) => {
+    return crypto.randomBytes(size)
+  },
 
   // --- 新增: 重载方法 ---
   reload: () => ipcRenderer.send('reload-window'),

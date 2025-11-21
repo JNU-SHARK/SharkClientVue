@@ -6,8 +6,25 @@
     <!-- https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' app:;"
+      content="default-src 'self'; script-src 'self' 'sha256-79RhVFLAJE7RUIeNEAmPbhH0DShRzB//91IZn22JStg='; style-src 'self' 'unsafe-inline'; img-src 'self' data: app:; media-src 'self' app:;"
     />
+    <script>
+      // Shim for simple-peer, must run before any other script.
+      if (typeof window.Buffer === 'undefined') {
+        window.Buffer = window.api.Buffer;
+      }
+      if (typeof window.crypto === 'undefined') {
+        window.crypto = {};
+      }
+      if (typeof window.crypto.getRandomValues === 'undefined') {
+        window.crypto.getRandomValues = function (arr) {
+          // Use the function exposed from the preload script
+          const bytes = window.api.getRandomBytes(arr.length);
+          arr.set(bytes);
+          return arr;
+        };
+      }
+    </script>
   </head>
 
   <body>

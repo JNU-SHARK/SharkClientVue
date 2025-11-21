@@ -3,18 +3,15 @@ import { ref, onMounted, onUnmounted, computed } from 'vue'
 import TitleBar from './components/TitleBar.vue'
 import Dashboard from './views/Dashboard.vue'
 import Telemetry from './views/Telemetry.vue'
-import Controls from './views/Controls.vue'
-import Strategy from './views/Strategy.vue'
 import Settings from './views/Settings.vue'
-import Debug from './views/Debug.vue'
+import CanCalculator from './views/CanCalculator.vue'
+import StatusBar from './components/StatusBar.vue'
 
-type Tab = 'Dashboard' | 'Telemetry' | 'Controls' | 'Strategy' | 'Settings' | 'Debug'
+type Tab = 'Dashboard' | 'Telemetry' | 'Settings' | 'CanCalculator'
 const tabs: { id: Tab; label: string; icon: string }[] = [
   { id: 'Dashboard', label: '图传', icon: '🏁' },
   { id: 'Telemetry', label: '遥测', icon: '📡' },
-  { id: 'Controls', label: '控制', icon: '🎮' },
-  { id: 'Debug', label: '调试信息', icon: '🐞' },
-  { id: 'Strategy', label: '策略', icon: '🧭' },
+  { id: 'CanCalculator', label: 'CAN 计算', icon: '🧮' },
   { id: 'Settings', label: '设置', icon: '⚙️' }
 ]
 const current = ref<Tab>('Dashboard')
@@ -22,19 +19,23 @@ const current = ref<Tab>('Dashboard')
 const components = {
   Dashboard,
   Telemetry,
-  Controls,
-  Strategy,
   Settings,
-  Debug
+  CanCalculator
 }
+
+const robotStatus = ref({
+  aimAssist: true,
+  gyro: false,
+  deployed: true,
+  noAmmo: false,
+  overcharge: 1500
+})
 
 const isFullScreen = ref(true)
 let cleanupListener: (() => void) | null = null
 
 // 修改: 更新计算属性以包含 Telemetry 页面
-const isFullScreenContentActive = computed(() =>
-  ['Dashboard', 'Telemetry'].includes(current.value)
-)
+const isFullScreenContentActive = computed(() => ['Dashboard', 'Telemetry'].includes(current.value))
 
 onMounted(() => {
   cleanupListener = window.api.onMaximizedStateChanged((state) => {
@@ -48,13 +49,14 @@ onUnmounted(() => {
   }
 })
 
-function selectTab(t: Tab) {
+function selectTab(t: Tab): void {
   current.value = t
 }
 </script>
 
 <template>
   <div id="app-root" :class="{ 'fullscreen-content-active': isFullScreenContentActive }">
+    <StatusBar :robot-status="robotStatus" />
     <TitleBar v-if="!isFullScreen" />
     <div class="app-content-wrapper">
       <main :class="['content', { 'no-padding': isFullScreenContentActive }]">
@@ -68,9 +70,9 @@ function selectTab(t: Tab) {
           <button
             v-for="t in tabs"
             :key="t.id"
-            @click="selectTab(t.id)"
             :class="{ 'dock-btn': true, active: current === t.id }"
             :title="t.label"
+            @click="selectTab(t.id)"
           >
             <span class="icon">{{ t.icon }}</span>
             <span class="label">{{ t.label }}</span>

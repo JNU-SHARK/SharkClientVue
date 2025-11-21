@@ -3,14 +3,40 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '/resources/SHARK.ico?asset'
 import splash from '/resources/splash.html?asset'
-import { readFileSync } from 'fs'
+import { readFileSync, writeFileSync, existsSync } from 'fs'
 import yaml from 'js-yaml'
+
+// --- 新增: 简单的 JSON 文件存储 ---
+const userDataPath = app.getPath('userData')
+const settingsPath = join(userDataPath, 'settings.json')
+
+function readSettings(): Record<string, unknown> {
+  try {
+    if (existsSync(settingsPath)) {
+      return JSON.parse(readFileSync(settingsPath, 'utf-8'))
+    }
+  } catch (error) {
+    console.error('Failed to read settings file:', error)
+  }
+  return {}
+}
+
+function writeSettings(data: Record<string, unknown>): void {
+  try {
+    writeFileSync(settingsPath, JSON.stringify(data, null, 2))
+  } catch (error) {
+    console.error('Failed to write settings file:', error)
+  }
+}
+// --- 结束 ---
 
 // --- 读取 package.json ---
 const packageJson = JSON.parse(readFileSync(join(__dirname, '../../package.json'), 'utf8'))
 const appVersion = packageJson.version
 // --- 修改: 读取并解析机器人选项 YAML 文件 ---
-const robotTypes = yaml.load(readFileSync(join(__dirname, '../../resources/RoboSelect.yaml'), 'utf8')) as string[]
+const robotTypes = yaml.load(
+  readFileSync(join(__dirname, '../../resources/RoboSelect.yaml'), 'utf8')
+) as string[]
 // --- 结束 ---
 
 let splashWindow: BrowserWindow | null
@@ -52,13 +78,10 @@ function createWindow(): void {
   })
 
   mainWindow.on('ready-to-show', () => {
-    // 当主窗口准备好后，等待 2 秒再关闭闪屏并显示主窗口
-    setTimeout(() => {
-      if (splashWindow) {
-        splashWindow.close()
-      }
-      mainWindow.show()
-    }, 2000)
+    if (splashWindow) {
+      splashWindow.close()
+    }
+    mainWindow.show()
   })
 
   // --- F11 快捷键注册 ---
@@ -85,6 +108,18 @@ function createWindow(): void {
   // --- 新增: 响应机器人列表请求 ---
   ipcMain.handle('get-robot-types', () => {
     return robotTypes
+  })
+  // --- 结束 ---
+
+  // --- 修改: 边界框数据持久化 IPC ---
+  ipcMain.handle('get-boundary-corners', () => {
+    const settings = readSettings()
+    return settings.boundaryCorners
+  })
+  ipcMain.on('set-boundary-corners', (_event, corners) => {
+    const settings = readSettings()
+    settings.boundaryCorners = corners
+    writeSettings(settings)
   })
   // --- 结束 ---
 
