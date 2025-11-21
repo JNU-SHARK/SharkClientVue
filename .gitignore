@@ -1,0 +1,26 @@
+# Dependencies
+node_modules
+
+# Build outputs
+dist
+out
+
+# OS
+.DS_Store
+
+# Cache
+.eslintcache
+*.log*
+
+# Temporary files
+.todo
+*.tmp
+*.temp
+
+# IDE
+.vscode/settings.json
+.idea/
+
+# Backups
+*.backup
+*.bak

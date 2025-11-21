@@ -1,0 +1,405 @@
+<div align="center">
+
+<img src="resources/SHARK_pre.png" alt="SharkClient Logo" width="400"/>
+
+**基于 Electron + Vue 3 的 RoboMaster 比赛客户端**
+
+[![Electron](https://img.shields.io/badge/Electron-38.1.2-blue.svg)](https://www.electronjs.org/)
+[![Vue](https://img.shields.io/badge/Vue-3.5.21-green.svg)](https://vuejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9.2-blue.svg)](https://www.typescriptlang.org/)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+集成 WebRTC 实时图传 + AI 目标检测 + HUD 界面的高性能桌面应用
+
+[快速开始](#-快速开始) • [功能特性](#-功能特性) • [开发指南](#-开发指南) • [详细文档](#-详细文档)
+
+</div>
+
+---
+
+## 📖 项目简介
+
+SharkClient 是一个为 RoboMaster 机器人比赛设计的自定义客户端应用，提供：
+
+- 🎥 **实时视频流**: 基于 WebRTC 的低延迟图传
+- 🤖 **AI 目标检测**: 集成 YOLOv12 实时识别装甲板和车辆
+- 🎮 **战术 HUD**: 准星、弹道辅助、状态显示
+- ⚙️ **机器人控制**: IP 配置、串口通信、参数设置
+- 📊 **数据遥测**: 实时数据监控和日志记录
+
+---
+
+## ✨ 功能特性
+
+### 核心功能
+
+#### 🎬 Dashboard (主界面)
+
+- WebRTC P2P 视频流 (支持摄像头/视频文件)
+- **新**: 视频文件路径浏览选择器
+- 实时目标检测覆盖层
+- **新**: 带颜色的模块状态徽章 (相机/检测/通信)
+- **新**: 检测服务状态实时显示
+- 自定义准星和瞄准辅助
+- **新**: 准星预设保存/加载/删除
+- 枪口热量可视化
+- 弹道计算器
+
+#### 🔍 AI 目标检测
+
+- **服务器端**: Python FastAPI + YOLOv12 (支持 CUDA/CPU)
+- **客户端绘制**: Canvas 高性能渲染
+- **智能颜色**: 自动红蓝队伍识别
+- **实时性**: 5 FPS 检测频率 (可调)
+- **新**: 跨组件状态同步 - Settings 启动服务器后 Dashboard 实时更新状态
+
+#### ⚙️ Settings (设置)
+
+- 机器人型号选择 (动态加载 YAML)
+- 网络配置 (IP 地址)
+- 串口设置
+- **新**: 文件路径浏览选择器
+- **新**: 手动控制后端服务器启动
+- **新**: 实时服务器状态显示 (带脉冲动画)
+- F11 全屏快捷键开关
+
+#### 📡 Telemetry (遥测)
+
+- 实时数据流监控
+- 系统状态追踪
+
+---
+
+## 🚀 快速开始
+
+### 环境要求
+
+- **Node.js** >= 18.x
+- **Python** >= 3.9 (用于目标检测)
+- **操作系统**: Windows / macOS / Linux
+
+### 安装步骤
+
+#### 1️⃣ 克隆仓库
+
+```bash
+git clone https://github.com/tearncolour/SharkClientVue.git
+cd SharkClientVue/shark_client_vue
+```
+
+#### 2️⃣ 安装依赖
+
+```bash
+npm install
+```
+
+#### 3️⃣ 启动开发模式
+
+```bash
+npm run dev
+```
+
+应用会自动：
+
+- 启动 Electron 主窗口
+- 启动 Vite 热重载服务器
+- 如果配置了检测，启动 Python 后端
+
+---
+
+## 🎮 使用指南
+
+### 快捷键
+
+| 按键  | 功能                      |
+| ----- | ------------------------- |
+| `P`   | 打开/关闭设置菜单         |
+| `C`   | 连接/断开视频流           |
+| `D`   | 开启/关闭目标检测         |
+| `E`   | 打开准星设置              |
+| `F11` | 全屏切换 (需在设置中启用) |
+
+### 基本操作流程
+
+1. **配置设置** (`P` 键)
+   - 选择机器人型号
+   - 设置 IP 地址和串口
+   - **新**: 点击“浏览”按钮选择 Python 工程路径
+   - **新**: 点击“启动服务器”手动启动检测服务
+   - 启用 F11 快捷键 (可选)
+
+2. **连接视频流** (`C` 键)
+   - 首次运行会请求摄像头权限
+   - **新**: 在设置中点击“浏览”选择本地视频文件
+
+3. **启用检测** (`D` 键)
+   - 确保服务器已启动 (查看状态徽章)
+   - 实时绘制识别框
+
+---
+
+## 🔧 开发指南
+
+### 项目结构
+
+```
+shark_client_vue/
+├── src/
+│   ├── main/           # Electron 主进程
+│   │   └── index.ts    # 窗口管理、Python 子进程、IPC
+│   ├── preload/        # 预加载脚本 (contextBridge)
+│   │   ├── index.ts    # IPC API 暴露
+│   │   └── index.d.ts  # TypeScript 类型声明
+│   └── renderer/       # Vue 渲染进程
+│       ├── src/
+│       │   ├── views/          # 页面视图
+│       │   │   ├── Dashboard.vue   # 主界面
+│       │   │   ├── Settings.vue    # 设置页
+│       │   │   ├── Telemetry.vue   # 遥测页
+│       │   │   └── CanCalculator.vue # 弹道计算
+│       │   ├── components/     # UI 组件
+│       │   │   ├── DetectionOverlay.vue # 检测框绘制
+│       │   │   ├── TitleBar.vue        # 自定义标题栏
+│       │   │   └── ...
+│       │   └── store/          # 状态管理
+│       └── index.html
+├── resources/          # 应用资源
+│   ├── RoboSelect.yaml # 机器人配置
+│   └── splash.html     # 启动画面
+├── config/
+│   └── *.yaml          # 配置文件
+└── package.json
+```
+
+### 技术栈
+
+**前端**
+
+- Vue 3 (Composition API)
+- TypeScript
+- Vite (构建工具)
+- Canvas API (绘图)
+
+**Electron**
+
+- electron-vite (开发构建)
+- electron-builder (打包)
+- contextBridge (安全 IPC)
+
+**后端 (可选)**
+
+- Python FastAPI
+- YOLOv12 / Ultralytics
+- OpenCV
+- PyTorch
+
+---
+
+## 📦 构建与打包
+
+### 开发模式
+
+```bash
+npm run dev
+```
+
+### 类型检查
+
+```bash
+npm run typecheck
+```
+
+### 代码格式化
+
+```bash
+npm run format
+npm run lint
+```
+
+### 生产构建
+
+```bash
+# 构建所有平台
+npm run build
+
+# 仅构建不打包
+npm run build:unpack
+
+# 特定平台
+npm run build:win    # Windows
+npm run build:mac    # macOS
+npm run build:linux  # Linux
+```
+
+生成的安装包位于 `dist/` 目录。
+
+---
+
+## 🤖 目标检测集成
+
+SharkClient 支持集成 RM2025 视觉识别系统进行实时目标检测。
+
+### 两种运行模式
+
+#### 🧪 测试模式 (推荐新手)
+
+无需模型文件，返回模拟检测结果：
+
+```bash
+# 安装最小依赖
+pip install fastapi uvicorn[standard] pillow
+
+# 自动使用 test_server.py
+npm run dev
+```
+
+#### 🚀 完整模式 (生产环境)
+
+使用真实 YOLOv12 模型：
+
+```bash
+# 安装完整依赖
+cd /path/to/RM2025-Radar-Algorithm
+pip install -r requirements.txt
+
+# 修改 src/main/index.ts (第 67 行)
+# 将 'server/test_server.py' 改为 'server/api_server.py'
+```
+
+**详细文档**:
+
+- [快速开始 - QUICKSTART.md](./QUICKSTART.md)
+- [完整集成指南 - DETECTION_INTEGRATION.md](./DETECTION_INTEGRATION.md)
+
+---
+
+## 📚 文档
+
+| 文档                                                                 | 说明                   |
+| -------------------------------------------------------------------- | ---------------------- |
+| [QUICKSTART.md](./docs/QUICKSTART.md)                                | 快速上手目标检测功能   |
+| [DETECTION_INTEGRATION.md](./docs/DETECTION_INTEGRATION.md)          | 完整的检测系统集成指南 |
+| [STATUS_BADGE_GUIDE.md](./docs/STATUS_BADGE_GUIDE.md)                | 全局状态徽章使用指南   |
+| [PROJECT_STRUCTURE.md](./docs/PROJECT_STRUCTURE.md)                  | 项目结构详解           |
+| [.github/copilot-instructions.md](./.github/copilot-instructions.md) | AI 代码助手开发规范    |
+
+---
+
+## 🛠️ 常见问题
+
+<details>
+<summary><b>Q: 视频流连接失败？</b></summary>
+
+**A**: 检查以下几点：
+
+1. 确认摄像头权限已授予
+2. 检查 IP 地址配置是否正确
+3. 查看浏览器控制台 (F12) 错误信息
+4. 尝试使用本地视频文件测试
+</details>
+
+<details>
+<summary><b>Q: 检测服务启动失败？</b></summary>
+
+**A**:
+
+1. 确认 Python 环境已安装依赖
+2. 检查端口 8000 是否被占用:
+   ```powershell
+   Get-Process -Id (Get-NetTCPConnection -LocalPort 8000).OwningProcess
+   ```
+3. 查看 Electron 主进程日志
+4. 尝试手动启动服务器测试:
+   ```bash
+   cd /path/to/RM2025-Radar-Algorithm
+   python server/test_server.py
+   ```
+   </details>
+
+<details>
+<summary><b>Q: 检测框模糊不清晰？</b></summary>
+
+**A**: 已修复！最新版本使用动态 Canvas 分辨率适配，支持高 DPI 显示器。确保更新到最新代码。
+
+</details>
+
+<details>
+<summary><b>Q: 如何在 CPU 上运行检测？</b></summary>
+
+**A**:
+
+- **测试模式**: 默认 CPU 运行，无需配置
+- **完整模式**: 需要 `.pt` 格式的 PyTorch 模型 (当前 `.engine` 文件仅支持 CUDA)
+
+修改 `RM2025-Radar-Algorithm/config/params.yaml`:
+
+```yaml
+device: 'cpu'
+car_detector:
+  weights_path: 'weights/car_v1.5.pt' # 需要 PyTorch 格式
+```
+
+</details>
+
+---
+
+## 📚 详细文档
+
+- **[快速开始指南](docs/QUICKSTART.md)** - 5 分钟快速上手
+- **[检测集成文档](docs/DETECTION_INTEGRATION.md)** - AI 目标检测配置详解
+- **[开发者指南](.github/copilot-instructions.md)** - AI 代理开发规范
+
+---
+
+## 🤝 贡献指南
+
+欢迎提交 Issue 和 Pull Request！
+
+### 开发流程
+
+1. Fork 本仓库
+2. 创建特性分支 (`git checkout -b feature/AmazingFeature`)
+3. 提交改动 (`git commit -m 'Add some AmazingFeature'`)
+4. 推送到分支 (`git push origin feature/AmazingFeature`)
+5. 开启 Pull Request
+
+### 代码规范
+
+- 遵循 ESLint 配置
+- 使用 Prettier 格式化代码
+- TypeScript 严格模式
+- 提交前运行 `npm run typecheck`
+
+---
+
+## 📄 开源协议
+
+本项目采用 [MIT License](LICENSE) 开源协议。
+
+---
+
+## 🙏 致谢
+
+- [Electron](https://www.electronjs.org/) - 跨平台桌面应用框架
+- [Vue.js](https://vuejs.org/) - 渐进式 JavaScript 框架
+- [simple-peer](https://github.com/feross/simple-peer) - WebRTC 封装库
+- [Ultralytics YOLOv12](https://github.com/ultralytics/ultralytics) - 目标检测模型
+- [FastAPI](https://fastapi.tiangolo.com/) - 现代 Python Web 框架
+
+---
+
+## 📧 联系方式
+
+- **作者**: tearncolour
+- **仓库**: [https://github.com/tearncolour/SharkClientVue](https://github.com/tearncolour/SharkClientVue)
+- **Issues**: [提交问题](https://github.com/tearncolour/SharkClientVue/issues)
+
+---
+
+<div align="center">
+
+**⭐ 如果这个项目对你有帮助，请给一个 Star！⭐**
+
+Made with ❤️ for RoboMaster Community
+
+</div>
