@@ -1,118 +1,363 @@
-# Robomaster 自定义客户端 (Vue + Electron)
+# 🦈 SharkClient
 
-这是一个使用 Electron、Vue 3 和 TypeScript 构建的 Robomaster 机器人比赛自定义客户端。
+<div align="center">
 
-## 功能
+**基于 Electron + Vue 3 的 RoboMaster 比赛客户端**
 
-- **多视图界面**: 通过一个 macOS 风格的 Dock 导航栏在五个主要视图之间切换：
-  - **Dashboard**: 系统概览和机器人状态。
-  - **Telemetry**: 实时显示机器人的遥测数据（如电量、位置）。
-  - **Controls**: 提供手动远程控制界面。
-  - **Strategy**: 编辑和下发自定义策略脚本。
-  - **Settings**: 配置客户端和连接参数。
-- **安全通信**: 使用 Electron 的 `contextBridge` 来确保渲染器进程和主进程之间的安全通信。
-- **技术栈**:
-  - [Electron](https://www.electronjs.org/)
-  - [Vue 3](https://vuejs.org/)
-  - [TypeScript](https://www.typescriptlang.org/)
-  - [Vite](https://vitejs.dev/) (通过 [electron-vite](https://electron-vite.org/))
+[![Electron](https://img.shields.io/badge/Electron-38.1.2-blue.svg)](https://www.electronjs.org/)
+[![Vue](https://img.shields.io/badge/Vue-3.5.21-green.svg)](https://vuejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9.2-blue.svg)](https://www.typescriptlang.org/)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-## 开发设置
+集成 WebRTC 实时图传 + AI 目标检测 + HUD 界面的高性能桌面应用
 
-### 安装依赖
+[快速开始](#-快速开始) • [功能特性](#-功能特性) • [开发指南](#-开发指南) • [文档](#-文档)
+
+</div>
+
+---
+
+## 📖 项目简介
+
+SharkClient 是一个为 RoboMaster 机器人比赛设计的自定义客户端应用，提供：
+
+- 🎥 **实时视频流**: 基于 WebRTC 的低延迟图传
+- 🤖 **AI 目标检测**: 集成 YOLOv12 实时识别装甲板和车辆
+- 🎮 **战术 HUD**: 准星、弹道辅助、状态显示
+- ⚙️ **机器人控制**: IP 配置、串口通信、参数设置
+- 📊 **数据遥测**: 实时数据监控和日志记录
+
+---
+
+## ✨ 功能特性
+
+### 核心功能
+
+#### 🎬 Dashboard (主界面)
+- WebRTC P2P 视频流 (支持摄像头/视频文件)
+- 实时目标检测覆盖层
+- 自定义准星和瞄准辅助
+- 枪口热量可视化
+- 弹道计算器
+
+#### 🔍 AI 目标检测
+- **服务器端**: Python FastAPI + YOLOv12 (支持 CUDA/CPU)
+- **客户端绘制**: Canvas 高性能渲染
+- **智能颜色**: 自动红蓝队伍识别
+- **实时性**: 5 FPS 检测频率 (可调)
+
+#### ⚙️ Settings (设置)
+- 机器人型号选择 (动态加载 YAML)
+- 网络配置 (IP 地址)
+- 串口设置
+- F11 全屏快捷键开关
+
+#### 📡 Telemetry (遥测)
+- 实时数据流监控
+- 系统状态追踪
+
+---
+
+## 🚀 快速开始
+
+### 环境要求
+
+- **Node.js** >= 18.x
+- **Python** >= 3.9 (用于目标检测)
+- **操作系统**: Windows / macOS / Linux
+
+### 安装步骤
+
+#### 1️⃣ 克隆仓库
+
+```bash
+git clone https://github.com/tearncolour/SharkClientVue.git
+cd SharkClientVue/shark_client_vue
+```
+
+#### 2️⃣ 安装依赖
 
 ```bash
 npm install
 ```
 
-### 本地开发
-
-启动应用程序进行开发，支持热重载。
+#### 3️⃣ 启动开发模式
 
 ```bash
 npm run dev
 ```
 
-### 构建应用
-
-为你的平台构建可执行文件。
-
-```bash
-# Windows
-npm run build:win
-
-# macOS
-npm run build:mac
-
-# Linux
-npm run build:linux
-```
+应用会自动：
+- 启动 Electron 主窗口
+- 启动 Vite 热重载服务器
+- 如果配置了检测，启动 Python 后端
 
 ---
 
-## 使用 WSL2 进行 Linux 构建 (推荐)
+## 🎮 使用指南
 
-在 Windows 上为 Linux 打包最稳定、最高效的方法是使用 WSL2 (Windows Subsystem for Linux)。
+### 快捷键
 
-### 1. WSL2 环境准备
+| 按键 | 功能 |
+|------|------|
+| `P` | 打开/关闭设置菜单 |
+| `C` | 连接/断开视频流 |
+| `D` | 开启/关闭目标检测 |
+| `F11` | 全屏切换 (需在设置中启用) |
 
-在你的 WSL2 发行版（如 Ubuntu）中，执行以下命令安装必要的依赖：
+### 基本操作流程
 
-```bash
-# 更新包列表
-sudo apt-get update
+1. **配置设置** (`P` 键)
+   - 选择机器人型号
+   - 设置 IP 地址和串口
+   - 启用 F11 快捷键 (可选)
 
-# 安装 Node.js (推荐使用 nvm 进行版本管理)
-# 如果没有 nvm，先安装：
-# curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.1/install.sh | bash
-# source ~/.bashrc
-# nvm install --lts
-# nvm use --lts
+2. **连接视频流** (`C` 键)
+   - 首次运行会请求摄像头权限
+   - 或在设置中选择本地视频文件
 
-# 安装 electron-builder 所需的 Linux 依赖
-sudo apt-get install --no-install-recommends -y libopenjp2-7 libgbm-dev libnss3-dev libasound2-dev libatk1.0-dev libatk-bridge2.0-dev libcups2-dev libdbus-1-dev libgdk-pixbuf2.0-dev libgtk-3-dev libxtst-dev
+3. **启用检测** (`D` 键)
+   - 自动启动 Python 检测服务器
+   - 实时绘制识别框
+
+---
+
+## 🔧 开发指南
+
+### 项目结构
+
+```
+shark_client_vue/
+├── src/
+│   ├── main/           # Electron 主进程
+│   │   └── index.ts    # 窗口管理、Python 子进程、IPC
+│   ├── preload/        # 预加载脚本 (contextBridge)
+│   │   ├── index.ts    # IPC API 暴露
+│   │   └── index.d.ts  # TypeScript 类型声明
+│   └── renderer/       # Vue 渲染进程
+│       ├── src/
+│       │   ├── views/          # 页面视图
+│       │   │   ├── Dashboard.vue   # 主界面
+│       │   │   ├── Settings.vue    # 设置页
+│       │   │   ├── Telemetry.vue   # 遥测页
+│       │   │   └── CanCalculator.vue # 弹道计算
+│       │   ├── components/     # UI 组件
+│       │   │   ├── DetectionOverlay.vue # 检测框绘制
+│       │   │   ├── TitleBar.vue        # 自定义标题栏
+│       │   │   └── ...
+│       │   └── store/          # 状态管理
+│       └── index.html
+├── resources/          # 应用资源
+│   ├── RoboSelect.yaml # 机器人配置
+│   └── splash.html     # 启动画面
+├── config/
+│   └── *.yaml          # 配置文件
+└── package.json
 ```
 
-### 2. 将项目复制到 WSL2 文件系统 (关键步骤)
+### 技术栈
 
-为了获得最佳性能并避免 `Bus error` 等文件系统兼容性问题，**必须**将项目从 Windows 磁盘 (`/mnt/...`) 复制到 WSL2 的主目录中进行操作。
+**前端**
+- Vue 3 (Composition API)
+- TypeScript
+- Vite (构建工具)
+- Canvas API (绘图)
 
+**Electron**
+- electron-vite (开发构建)
+- electron-builder (打包)
+- contextBridge (安全 IPC)
+
+**后端 (可选)**
+- Python FastAPI
+- YOLOv12 / Ultralytics
+- OpenCV
+- PyTorch
+
+---
+
+## 📦 构建与打包
+
+### 开发模式
 ```bash
-# 在 WSL2 终端中，首先确保你在主目录 (~)
-cd ~
-
-# 将项目从 Windows 复制到 WSL2 的主目录
-# 注意：这会创建一个名为 shark_client_vue 的新文件夹
-cp -r /mnt/e/desktop/SharkClientVue/shark_client_vue ./
-
-# 进入新的项目目录
-cd ./shark_client_vue
+npm run dev
 ```
 
-### 3. 安装项目依赖
-
-在**新的项目目录**中 (`~/shark_client_vue`)，重新安装 npm 依赖，以确保安装了适用于 Linux 的二进制文件：
-
+### 类型检查
 ```bash
-# 最好先删除旧的 node_modules (如果存在)
-rm -rf node_modules
-npm install
+npm run typecheck
 ```
 
-### 4. 构建 Linux 版本
-
-现在，你可以直接运行 Linux 构建命令：
-
+### 代码格式化
 ```bash
-npm run build:linux
+npm run format
+npm run lint
 ```
 
-构建完成后，你会在 `dist` 文件夹下找到 `.deb` 和 `.AppImage` 等格式的 Linux 安装包。
+### 生产构建
+```bash
+# 构建所有平台
+npm run build
 
-### 5. 网络问题排查 (WSL2)
+# 仅构建不打包
+npm run build:unpack
 
-如果你在构建过程中遇到与“代理”或网络连接相关的错误，例如 `NAT 模式下的 WSL 不支持 localhost 代理`，这通常意味着你的 Windows 主机正在运行一个网络代理，而 WSL2 无法访问它。
+# 特定平台
+npm run build:win    # Windows
+npm run build:mac    # macOS
+npm run build:linux  # Linux
+```
 
-**解决方案 A: 暂时关闭代理** 在进行 WSL2 构建时，暂时完全关闭你在 Windows 上运行的所有网络代理和加速工具。
+生成的安装包位于 `dist/` 目录。
 
-**解决方案 B: 为 WSL2 配置代理** 如果你必须通过代理才能访问网络，你需要在 WSL2 终端中手动设置代理。请参考相关教程，为 `http_proxy` 和 `https-proxy` 环境变量配置你 Windows 主机的 IP 地址和代理端口。
+---
+
+## 🤖 目标检测集成
+
+SharkClient 支持集成 RM2025 视觉识别系统进行实时目标检测。
+
+### 两种运行模式
+
+#### 🧪 测试模式 (推荐新手)
+无需模型文件，返回模拟检测结果：
+
+```bash
+# 安装最小依赖
+pip install fastapi uvicorn[standard] pillow
+
+# 自动使用 test_server.py
+npm run dev
+```
+
+#### 🚀 完整模式 (生产环境)
+使用真实 YOLOv12 模型：
+
+```bash
+# 安装完整依赖
+cd /path/to/RM2025-Radar-Algorithm
+pip install -r requirements.txt
+
+# 修改 src/main/index.ts (第 67 行)
+# 将 'server/test_server.py' 改为 'server/api_server.py'
+```
+
+**详细文档**: 
+- [快速开始 - QUICKSTART.md](./QUICKSTART.md)
+- [完整集成指南 - DETECTION_INTEGRATION.md](./DETECTION_INTEGRATION.md)
+
+---
+
+## 📚 文档
+
+| 文档 | 说明 |
+|------|------|
+| [QUICKSTART.md](./QUICKSTART.md) | 快速上手目标检测功能 |
+| [DETECTION_INTEGRATION.md](./DETECTION_INTEGRATION.md) | 完整的检测系统集成指南 |
+| [.github/copilot-instructions.md](./.github/copilot-instructions.md) | AI 代码助手开发规范 |
+
+---
+
+## 🛠️ 常见问题
+
+<details>
+<summary><b>Q: 视频流连接失败？</b></summary>
+
+**A**: 检查以下几点：
+1. 确认摄像头权限已授予
+2. 检查 IP 地址配置是否正确
+3. 查看浏览器控制台 (F12) 错误信息
+4. 尝试使用本地视频文件测试
+</details>
+
+<details>
+<summary><b>Q: 检测服务启动失败？</b></summary>
+
+**A**: 
+1. 确认 Python 环境已安装依赖
+2. 检查端口 8000 是否被占用:
+   ```powershell
+   Get-Process -Id (Get-NetTCPConnection -LocalPort 8000).OwningProcess
+   ```
+3. 查看 Electron 主进程日志
+4. 尝试手动启动服务器测试:
+   ```bash
+   cd /path/to/RM2025-Radar-Algorithm
+   python server/test_server.py
+   ```
+</details>
+
+<details>
+<summary><b>Q: 检测框模糊不清晰？</b></summary>
+
+**A**: 已修复！最新版本使用动态 Canvas 分辨率适配，支持高 DPI 显示器。确保更新到最新代码。
+</details>
+
+<details>
+<summary><b>Q: 如何在 CPU 上运行检测？</b></summary>
+
+**A**: 
+- **测试模式**: 默认 CPU 运行，无需配置
+- **完整模式**: 需要 `.pt` 格式的 PyTorch 模型 (当前 `.engine` 文件仅支持 CUDA)
+  
+修改 `RM2025-Radar-Algorithm/config/params.yaml`:
+```yaml
+device: "cpu"
+car_detector:
+  weights_path: "weights/car_v1.5.pt"  # 需要 PyTorch 格式
+```
+</details>
+
+---
+
+## 🤝 贡献指南
+
+欢迎提交 Issue 和 Pull Request！
+
+### 开发流程
+
+1. Fork 本仓库
+2. 创建特性分支 (`git checkout -b feature/AmazingFeature`)
+3. 提交改动 (`git commit -m 'Add some AmazingFeature'`)
+4. 推送到分支 (`git push origin feature/AmazingFeature`)
+5. 开启 Pull Request
+
+### 代码规范
+
+- 遵循 ESLint 配置
+- 使用 Prettier 格式化代码
+- TypeScript 严格模式
+- 提交前运行 `npm run typecheck`
+
+---
+
+## 📄 开源协议
+
+本项目采用 [MIT License](LICENSE) 开源协议。
+
+---
+
+## 🙏 致谢
+
+- [Electron](https://www.electronjs.org/) - 跨平台桌面应用框架
+- [Vue.js](https://vuejs.org/) - 渐进式 JavaScript 框架
+- [simple-peer](https://github.com/feross/simple-peer) - WebRTC 封装库
+- [Ultralytics YOLOv12](https://github.com/ultralytics/ultralytics) - 目标检测模型
+- [FastAPI](https://fastapi.tiangolo.com/) - 现代 Python Web 框架
+
+---
+
+## 📧 联系方式
+
+- **作者**: tearncolour
+- **仓库**: [https://github.com/tearncolour/SharkClientVue](https://github.com/tearncolour/SharkClientVue)
+- **Issues**: [提交问题](https://github.com/tearncolour/SharkClientVue/issues)
+
+---
+
+<div align="center">
+
+**⭐ 如果这个项目对你有帮助，请给一个 Star！⭐**
+
+Made with ❤️ for RoboMaster Community
+
+</div>
