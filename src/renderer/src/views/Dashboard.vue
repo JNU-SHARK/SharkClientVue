@@ -5,13 +5,31 @@ import { ref, onMounted, onUnmounted, watch, computed, onActivated, onDeactivate
 import Peer from 'simple-peer'
 import HudPanel from '../components/HudPanel.vue'
 import DetectionOverlay, { type Detection } from '../components/DetectionOverlay.vue'
+import CrosshairSettings, { type CrosshairConfig } from '../components/CrosshairSettings.vue'
 
 // ==================== 状态管理 ====================
 const isSettingsVisible = ref(false)
+const isCrosshairSettingsVisible = ref(false)
 const ipAddress = ref('192.168.1.10')
 const serialPort = ref('COM3')
 const robotTypes = ref<string[]>([])
 const selectedRobot = ref('')
+
+// 准星配置
+const crosshairConfig = ref<CrosshairConfig>({
+  style: 'cross',
+  color: '#00ff0d',
+  outlineColor: '#000000',
+  outlineThickness: 0,
+  size: 12,
+  thickness: 2,
+  gap: 4,
+  centerDot: false,
+  centerDotSize: 2,
+  dynamic: false,
+  dynamicSplit: 5,
+  opacity: 0.85
+})
 const videoEl = ref<HTMLVideoElement | null>(null)
 const videoStatus = ref('按 P 键打开菜单，选择视频源后连接')
 const cameraStatus = ref('未连接')
@@ -365,6 +383,11 @@ function handleKeyDown(event: KeyboardEvent) {
   if (key === 'p') isSettingsVisible.value = !isSettingsVisible.value
   if (key === 'd') toggleDetection() // D 键切换检测
   if (key === 'c') connect() // C 键连接
+  if (key === 'e') isCrosshairSettingsVisible.value = !isCrosshairSettingsVisible.value // E 键准星设置
+}
+
+function handleReload() {
+  window.api?.reload()
 }
 
 // ==================== 生命周期 ====================
@@ -426,8 +449,22 @@ onDeactivated(() => {
 
       <div v-if="videoStatus" class="video-status-overlay">{{ videoStatus }}</div>
 
-      <!-- 准星（带环形热量进度） -->
-      <div class="crosshair">
+      <!-- 动态准星（带环形热量进度） -->
+      <div
+        class="crosshair"
+        :style="{
+          '--crosshair-color': crosshairConfig.color,
+          '--crosshair-outline': crosshairConfig.outlineColor,
+          '--crosshair-size': crosshairConfig.size + 'px',
+          '--crosshair-thickness': crosshairConfig.thickness + 'px',
+          '--crosshair-gap': crosshairConfig.gap + 'px',
+          '--crosshair-outline-thickness': crosshairConfig.outlineThickness + 'px',
+          '--crosshair-opacity': crosshairConfig.opacity,
+          '--center-dot-size': crosshairConfig.centerDotSize + 'px'
+        }"
+        :data-style="crosshairConfig.style"
+      >
+        <!-- 热量环 -->
         <svg class="crosshair-ring" viewBox="0 0 80 80" width="80" height="80" aria-hidden="true">
           <circle
             class="ring-bg"
@@ -453,9 +490,37 @@ onDeactivated(() => {
             }"
           />
         </svg>
+
+        <!-- 准星图形 -->
+        <div class="crosshair-shape">
+          <template v-if="crosshairConfig.style === 'cross'">
+            <div class="line line-top"></div>
+            <div class="line line-bottom"></div>
+            <div class="line line-left"></div>
+            <div class="line line-right"></div>
+          </template>
+          <template v-else-if="crosshairConfig.style === 't-shape'">
+            <div class="line line-top"></div>
+            <div class="line line-left"></div>
+            <div class="line line-right"></div>
+          </template>
+          <template v-else-if="crosshairConfig.style === 'circle'">
+            <div class="shape-circle"></div>
+          </template>
+          <template v-else-if="crosshairConfig.style === 'square'">
+            <div class="shape-square"></div>
+          </template>
+          <template v-else-if="crosshairConfig.style === 'dot'">
+            <div class="center-dot" style="--center-dot-size: 6px"></div>
+          </template>
+          <div
+            v-if="crosshairConfig.centerDot && crosshairConfig.style !== 'dot'"
+            class="center-dot"
+          ></div>
+        </div>
       </div>
 
-      <div class="hint">按 P 键打开设置 | 按 C 键连接 | 按 D 键切换检测</div>
+      <div class="hint">按 P 键打开设置 | 按 C 键连接 | 按 D 键切换检测 | 按 E 键准星设置</div>
     </main>
 
     <HudPanel
@@ -557,10 +622,35 @@ onDeactivated(() => {
             </div>
           </div>
           <div class="modal-actions">
-            <button class="modal-button-secondary" @click="() => window.api?.reload()">
+            <button class="modal-button-secondary" @click="isCrosshairSettingsVisible = true">
+              自定义准星 (E)
+            </button>
+            <button class="modal-button-secondary" @click="handleReload">
               刷新界面
             </button>
             <button class="modal-button-primary" @click="connect">连接</button>
+          </div>
+        </div>
+      </div>
+    </Transition>
+
+    <!-- 准星设置弹窗 -->
+    <Transition name="modal-fade">
+      <div
+        v-if="isCrosshairSettingsVisible"
+        class="modal-backdrop"
+        @click="isCrosshairSettingsVisible = false"
+      >
+        <div class="modal-content modal-wide" @click.stop>
+          <button class="modal-close-btn" title="Close" @click="isCrosshairSettingsVisible = false">
+            ×
+          </button>
+          <h3>准星配置</h3>
+          <CrosshairSettings v-model="crosshairConfig" />
+          <div class="modal-actions" style="margin-top: 20px">
+            <button class="modal-button-primary" @click="isCrosshairSettingsVisible = false">
+              确定
+            </button>
           </div>
         </div>
       </div>
@@ -618,8 +708,8 @@ onDeactivated(() => {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: 80px;
-  height: 80px;
+  width: 100px;
+  height: 100px;
   z-index: 10;
   pointer-events: none;
 }
@@ -640,31 +730,88 @@ onDeactivated(() => {
     stroke 0.2s;
 }
 
-.crosshair::before,
-.crosshair::after {
-  content: '';
+.crosshair-shape {
   position: absolute;
-  background-color: rgba(0, 255, 13, 0.85);
-  box-shadow: 0 0 5px rgba(0, 255, 13, 0.4);
-  z-index: 2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 
-/* 水平线 */
-.crosshair::before {
-  top: 50%;
-  left: 50%;
-  width: 24px;
-  height: 2px;
-  transform: translate(-50%, -50%);
+/* 准星线条 */
+.crosshair .line {
+  position: absolute;
+  background: var(--crosshair-color);
+  opacity: var(--crosshair-opacity);
+  box-shadow:
+    0 0 calc(var(--crosshair-outline-thickness) * 2px) var(--crosshair-outline),
+    inset 0 0 calc(var(--crosshair-outline-thickness) * 2px) var(--crosshair-outline);
 }
 
-/* 垂直线 */
-.crosshair::after {
+.crosshair .line-top {
+  top: calc(50% - var(--crosshair-gap) - var(--crosshair-size));
+  left: 50%;
+  width: var(--crosshair-thickness);
+  height: var(--crosshair-size);
+  transform: translateX(-50%);
+}
+
+.crosshair .line-bottom {
+  top: calc(50% + var(--crosshair-gap));
+  left: 50%;
+  width: var(--crosshair-thickness);
+  height: var(--crosshair-size);
+  transform: translateX(-50%);
+}
+
+.crosshair .line-left {
+  top: 50%;
+  left: calc(50% - var(--crosshair-gap) - var(--crosshair-size));
+  width: var(--crosshair-size);
+  height: var(--crosshair-thickness);
+  transform: translateY(-50%);
+}
+
+.crosshair .line-right {
+  top: 50%;
+  left: calc(50% + var(--crosshair-gap));
+  width: var(--crosshair-size);
+  height: var(--crosshair-thickness);
+  transform: translateY(-50%);
+}
+
+/* 中心点 */
+.crosshair .center-dot {
+  position: absolute;
   top: 50%;
   left: 50%;
-  width: 2px;
-  height: 24px;
+  width: var(--center-dot-size);
+  height: var(--center-dot-size);
+  background: var(--crosshair-color);
+  border-radius: 50%;
   transform: translate(-50%, -50%);
+  opacity: var(--crosshair-opacity);
+  box-shadow: 0 0 calc(var(--crosshair-outline-thickness) * 2px) var(--crosshair-outline);
+}
+
+/* 圆形和方形样式 */
+.crosshair .shape-circle,
+.crosshair .shape-square {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(var(--crosshair-size) * 2);
+  height: calc(var(--crosshair-size) * 2);
+  transform: translate(-50%, -50%);
+  border: var(--crosshair-thickness) solid var(--crosshair-color);
+  opacity: var(--crosshair-opacity);
+  box-sizing: border-box;
+  box-shadow:
+    0 0 calc(var(--crosshair-outline-thickness) * 2px) var(--crosshair-outline),
+    inset 0 0 calc(var(--crosshair-outline-thickness) * 2px) var(--crosshair-outline);
+}
+
+.crosshair .shape-circle {
+  border-radius: 50%;
 }
 
 /* HUD 内部内容样式 */
@@ -706,6 +853,12 @@ onDeactivated(() => {
   flex-direction: column;
   gap: 12px;
 }
+
+.modal-wide {
+  width: 900px !important;
+  max-width: 95vw;
+}
+
 .form-item {
   display: flex;
   flex-direction: column;

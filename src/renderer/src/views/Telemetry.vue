@@ -3,7 +3,7 @@ import { ref, reactive, onMounted, onUnmounted, computed, onActivated, onDeactiv
 import HudPanel from '../components/HudPanel.vue'
 
 type Team = 'red' | 'blue'
-type Robot = { 
+type Robot = {
   id: string
   team: Team
   x: number
@@ -111,16 +111,16 @@ function simulateStep() {
     // 更新目标位置（逻辑位置）
     const newX = Math.max(minX, Math.min(maxX, r.x + (Math.random() - 0.5) * 3))
     const newY = Math.max(minY, Math.min(maxY, r.y + (Math.random() - 0.5) * 3))
-    
+
     r.x = newX
     r.y = newY
     r.targetX = newX
     r.targetY = newY
-    
+
     // 初始化渲染位置（如果未设置）
     if (r.renderX === undefined) r.renderX = newX
     if (r.renderY === undefined) r.renderY = newY
-    
+
     r.hp = Math.max(0, Math.min(100, r.hp + Math.floor((Math.random() - 0.52) * 2)))
   }
 }

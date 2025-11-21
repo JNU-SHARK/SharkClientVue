@@ -5,7 +5,7 @@ import icon from '/resources/SHARK.ico?asset'
 import splash from '/resources/splash.html?asset'
 import { readFileSync, writeFileSync, existsSync } from 'fs'
 import yaml from 'js-yaml'
-import { spawn, ChildProcess } from 'child_process'
+import { spawn, spawnSync, ChildProcess } from 'child_process'
 
 // --- 必须在 app.ready 之前注册自定义协议 ---
 protocol.registerSchemesAsPrivileged([
@@ -65,13 +65,13 @@ function startPythonServer(): void {
 
   console.log('[Main] 启动 Python 检测服务器 (FastAPI)...')
   console.log('[Main] Python 项目路径:', pythonProjectPath)
-  console.log('[Main] 工作目录存在:', require('fs').existsSync(pythonProjectPath))
+  console.log('[Main] 工作目录存在:', existsSync(pythonProjectPath))
 
   try {
     // 使用 test_server.py 测试服务器（不依赖复杂模型）
     const serverPath = join(pythonProjectPath, 'server/test_server.py')
     console.log('[Main] 服务器文件:', serverPath)
-    console.log('[Main] 服务器文件存在:', require('fs').existsSync(serverPath))
+    console.log('[Main] 服务器文件存在:', existsSync(serverPath))
 
     // 使用完整的 python 路径或通过 shell 执行
     pythonProcess = spawn('python', ['server/test_server.py'], {
@@ -105,34 +105,88 @@ function startPythonServer(): void {
     } else {
       console.log('[Main] Python 服务器已启动（PID 未知）')
     }
-  } catch (error: any) {
-    console.error('[Main] 启动 Python 服务器失败:', error.message)
+  } catch (error: unknown) {
+    const errorMessage = error instanceof Error ? error.message : String(error)
+    console.error('[Main] 启动 Python 服务器失败:', errorMessage)
   }
 }
 
 function stopPythonServer(): void {
   if (pythonProcess) {
     console.log('[Main] 停止 Python 检测服务器...')
-    
+    const pid = pythonProcess.pid
+
     // Windows 上使用 taskkill 强制终止进程树
-    if (process.platform === 'win32' && pythonProcess.pid) {
+    if (process.platform === 'win32' && pid) {
       try {
-        // 使用 taskkill /F /T 终止进程及其所有子进程
-        spawn('taskkill', ['/pid', pythonProcess.pid.toString(), '/T', '/F'], {
-          shell: true
+        // 使用 spawnSync 同步执行，确保进程被终止后再继续
+        const result = spawnSync('taskkill', ['/pid', pid.toString(), '/T', '/F'], {
+          shell: true,
+          windowsHide: true
         })
-        console.log('[Main] 已发送 taskkill 命令终止 PID:', pythonProcess.pid)
+
+        if (result.error) {
+          console.error('[Main] taskkill 执行失败:', result.error)
+          pythonProcess.kill('SIGKILL')
+        } else {
+          console.log('[Main] taskkill 执行成功, PID:', pid)
+        }
       } catch (error) {
-        console.error('[Main] taskkill 失败:', error)
-        // 回退到普通 kill
-        pythonProcess.kill('SIGTERM')
+        console.error('[Main] taskkill 异常:', error)
+        try {
+          pythonProcess.kill('SIGKILL')
+        } catch (killError) {
+          console.error('[Main] kill 失败:', killError)
+        }
       }
     } else {
       // 非 Windows 平台使用标准 kill
-      pythonProcess.kill('SIGTERM')
+      try {
+        pythonProcess.kill('SIGTERM')
+        // 等待一下，如果还没终止则强制杀死
+        setTimeout(() => {
+          if (pythonProcess && !pythonProcess.killed) {
+            pythonProcess.kill('SIGKILL')
+          }
+        }, 1000)
+      } catch (error) {
+        console.error('[Main] kill 失败:', error)
+      }
     }
-    
+
     pythonProcess = null
+  }
+
+  // 额外清理：尝试杀死占用 8000 端口的 Python 进程
+  if (process.platform === 'win32') {
+    try {
+      // 查找占用 8000 端口的进程
+      const netstatResult = spawnSync('netstat', ['-ano'], {
+        shell: true,
+        encoding: 'utf8',
+        windowsHide: true
+      })
+
+      if (netstatResult.stdout) {
+        const lines = netstatResult.stdout.split('\n')
+        for (const line of lines) {
+          if (line.includes(':8000') && line.includes('LISTENING')) {
+            const match = line.trim().split(/\s+/)
+            const portPid = match[match.length - 1]
+            if (portPid && /^\d+$/.test(portPid)) {
+              console.log('[Main] 发现端口 8000 被进程占用, PID:', portPid)
+              spawnSync('taskkill', ['/pid', portPid, '/F'], {
+                shell: true,
+                windowsHide: true
+              })
+              console.log('[Main] 已清理端口 8000 的进程')
+            }
+          }
+        }
+      }
+    } catch (error) {
+      console.error('[Main] 端口清理失败:', error)
+    }
   }
 }
 // --- 结束 ---
@@ -189,7 +243,7 @@ function createWindow(): void {
       if (splashWindow) {
         splashWindow.close()
       }
-      mainWindow.show()
+      mainWindow?.show()
     }, 2000) // 至少显示2秒闪屏
   })
 
@@ -272,16 +326,18 @@ function createWindow(): void {
 
   // --- 修改: 窗口控制 IPC 监听器以支持全屏切换 ---
   ipcMain.on('window-minimize', () => {
-    mainWindow.minimize()
+    mainWindow?.minimize()
   })
 
   ipcMain.on('window-maximize', () => {
     // 现在这个按钮用于切换全屏状态
-    mainWindow.setFullScreen(!mainWindow.isFullScreen())
+    if (mainWindow) {
+      mainWindow.setFullScreen(!mainWindow.isFullScreen())
+    }
   })
 
   ipcMain.on('window-close', () => {
-    mainWindow.close()
+    mainWindow?.close()
   })
 
   // --- 新增: 响应重载请求 ---
@@ -292,12 +348,19 @@ function createWindow(): void {
   })
   // --- 结束 ---
 
+  // 窗口关闭时清理 Python 服务
+  mainWindow.on('closed', () => {
+    console.log('[Main] 主窗口关闭，清理 Python 服务')
+    stopPythonServer()
+    mainWindow = null
+  })
+
   // 当窗口进入/退出全屏时，通知渲染器进程更新UI
   mainWindow.on('enter-full-screen', () => {
-    mainWindow.webContents.send('window-maximized-state', true)
+    mainWindow?.webContents.send('window-maximized-state', true)
   })
   mainWindow.on('leave-full-screen', () => {
-    mainWindow.webContents.send('window-maximized-state', false)
+    mainWindow?.webContents.send('window-maximized-state', false)
   })
   // --- 结束 ---
 
@@ -391,9 +454,15 @@ app.on('window-all-closed', () => {
   }
 })
 
-// 新增: 确保应用退出时注销所有快捷键
+// 确保应用退出前清理所有资源
+app.on('before-quit', () => {
+  console.log('[Main] 应用准备退出，清理资源...')
+  stopPythonServer()
+})
+
 app.on('will-quit', () => {
-  stopPythonServer() // 确保清理 Python 进程
+  console.log('[Main] 应用即将退出，注销快捷键...')
+  stopPythonServer() // 再次确保清理
   globalShortcut.unregisterAll()
 })
 
