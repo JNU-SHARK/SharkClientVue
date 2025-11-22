@@ -1,18 +1,41 @@
-<!-- eslint-disable @typescript-eslint/explicit-function-return-type -->
-<!-- eslint-disable @typescript-eslint/no-explicit-any -->
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch, computed, onActivated, onDeactivated } from 'vue'
-import Peer from 'simple-peer'
+import { ref, onMounted, onUnmounted, computed, onActivated, onDeactivated } from 'vue'
+import type Peer from 'simple-peer'
+import SimplePeer from 'simple-peer'
 import HudPanel from '../components/HudPanel.vue'
 import DetectionOverlay, { type Detection } from '../components/DetectionOverlay.vue'
 import CrosshairSettings, { type CrosshairConfig } from '../components/CrosshairSettings.vue'
 import CustomSelect, { type SelectOption } from '../components/CustomSelect.vue'
 
+// ==================== 常量定义 ====================
+const DETECTION_FPS = 5
+const DETECTION_INTERVAL = 1000 / DETECTION_FPS // 200ms
+const DETECTION_API_URL = 'http://127.0.0.1:8000/detect'
+const VIDEO_CONSTRAINTS = {
+  width: { ideal: 1280 },
+  height: { ideal: 720 }
+} as const
+const MAX_MUZZLE_HEAT = 100
+const RING_RADIUS = 36
+const HEAT_SIMULATION_INTERVAL = 100 // ms
+
+// 类型定义
+type VideoSource = 'camera' | 'file'
+type TabType = 'video' | 'network' | 'robot' | 'display'
+type DetectionServerStatus = 'stopped' | 'starting' | 'running' | 'error'
+type TeamType = 'red' | 'blue' | null
+
 // ==================== 状态管理 ====================
+// UI 状态
 const isSettingsVisible = ref(false)
 const isCrosshairSettingsVisible = ref(false)
+const activeTab = ref<TabType>('video')
+
+// 网络配置
 const ipAddress = ref('192.168.1.10')
 const serialPort = ref('COM3')
+
+// 机器人配置
 const robotTypes = ref<string[]>([])
 const selectedRobot = ref('')
 
@@ -31,33 +54,43 @@ const crosshairConfig = ref<CrosshairConfig>({
   dynamicSplit: 5,
   opacity: 0.85
 })
+// 视频状态
 const videoEl = ref<HTMLVideoElement | null>(null)
 const videoStatus = ref('按 P 键打开菜单，选择视频源后连接')
 const cameraStatus = ref('未连接')
-const videoSource = ref<'camera' | 'file'>('camera')
+const videoSource = ref<VideoSource>('camera')
 const videoFilePath = ref('e:\\download\\QQ20251121-132437.mp4')
 const cameraDevices = ref<MediaDeviceInfo[]>([])
-const selectedCameraId = ref<string>('')
+const selectedCameraId = ref('')
+const isConnecting = ref(false)
+const wasConnected = ref(false)
 
-// 浏览视频文件
-const handleBrowseVideoFile = async (): Promise<void> => {
-  const path = await window.api.selectFile()
-  if (path) videoFilePath.value = path
-}
-
+// WebRTC 连接
 let localStream: MediaStream | null = null
 let peer1: Peer.Instance | null = null
 let peer2: Peer.Instance | null = null
-const isConnecting = ref(false)
-const wasConnected = ref(false) // 追踪是否曾经连接过
-
 const ICE_CONFIG: RTCConfiguration = { iceServers: [] }
+
+/**
+ * 浏览并选择视频文件
+ */
+const handleBrowseVideoFile = async (): Promise<void> => {
+  try {
+    const path = await window.api.selectFile()
+    if (path) {
+      videoFilePath.value = path
+      console.log('[Dashboard] 选择视频文件:', path)
+    }
+  } catch (error) {
+    console.error('[Dashboard] 选择文件失败:', error)
+  }
+}
 
 // ==================== 目标检测相关 ====================
 const detectionEnabled = ref(false)
 const detections = ref<Detection[]>([])
-const videoSize = ref({ width: 1280, height: 720 })
-const detectionServerStatus = ref<'stopped' | 'starting' | 'running' | 'error'>('stopped')
+const videoSize = ref({ width: VIDEO_CONSTRAINTS.width.ideal, height: VIDEO_CONSTRAINTS.height.ideal })
+const detectionServerStatus = ref<DetectionServerStatus>('stopped')
 let detectionInterval: number | null = null
 
 // 监听主进程服务器状态变化
@@ -78,148 +111,206 @@ if (window.api?.onPythonServerStatus) {
   })
 }
 
-async function toggleDetection() {
+/**
+ * 切换目标检测功能
+ */
+async function toggleDetection(): Promise<void> {
   if (detectionEnabled.value) {
-    // 停止检测
-    detectionEnabled.value = false
-    if (detectionInterval) {
-      clearInterval(detectionInterval)
-      detectionInterval = null
-    }
-    detections.value = []
+    stopDetection()
   } else {
-    // 启动检测服务器
-    try {
-      detectionServerStatus.value = 'starting'
-      const result = await window.api.detection.startServer()
-      if (result.success) {
-        detectionServerStatus.value = 'running'
-        detectionEnabled.value = true
-        startDetectionLoop()
-      } else {
-        detectionServerStatus.value = 'error'
-        videoStatus.value = '检测服务启动失败'
-      }
-    } catch (error: any) {
-      console.error('[Dashboard] 启动检测服务失败:', error)
-      detectionServerStatus.value = 'error'
-      videoStatus.value = `检测服务错误: ${error.message}`
-    }
+    await startDetection()
   }
 }
 
-function startDetectionLoop() {
-  // 每秒发送 5 帧进行检测
-  detectionInterval = window.setInterval(() => {
-    captureAndDetect()
-  }, 200) // 200ms = 5 FPS
+/**
+ * 停止检测
+ */
+function stopDetection(): void {
+  detectionEnabled.value = false
+  if (detectionInterval) {
+    clearInterval(detectionInterval)
+    detectionInterval = null
+  }
+  detections.value = []
+  console.log('[Dashboard] 检测已停止')
 }
 
-async function captureAndDetect() {
+/**
+ * 启动检测服务器和检测循环
+ */
+async function startDetection(): Promise<void> {
+  try {
+    detectionServerStatus.value = 'starting'
+    const result = await window.api.detection.startServer()
+    
+    if (result.success) {
+      detectionServerStatus.value = 'running'
+      detectionEnabled.value = true
+      startDetectionLoop()
+      console.log('[Dashboard] 检测服务启动成功')
+    } else {
+      detectionServerStatus.value = 'error'
+      videoStatus.value = '检测服务启动失败'
+      console.error('[Dashboard] 检测服务启动失败:', result)
+    }
+  } catch (error) {
+    console.error('[Dashboard] 启动检测服务失败:', error)
+    detectionServerStatus.value = 'error'
+    videoStatus.value = `检测服务错误: ${error instanceof Error ? error.message : '未知错误'}`
+  }
+}
+
+/**
+ * 启动检测循环（5 FPS）
+ */
+function startDetectionLoop(): void {
+  if (detectionInterval) {
+    clearInterval(detectionInterval)
+  }
+  detectionInterval = window.setInterval(() => {
+    captureAndDetect()
+  }, DETECTION_INTERVAL)
+  console.log(`[Dashboard] 检测循环已启动 (${DETECTION_FPS} FPS)`)
+}
+
+/**
+ * 捕获当前帧并发送到检测服务器
+ */
+async function captureAndDetect(): Promise<void> {
   const video = videoEl.value
   if (!video || video.paused || video.ended) return
 
   try {
     // 创建离屏 Canvas 捕获当前帧
     const canvas = document.createElement('canvas')
-    canvas.width = video.videoWidth || 1280
-    canvas.height = video.videoHeight || 720
+    canvas.width = video.videoWidth || VIDEO_CONSTRAINTS.width.ideal
+    canvas.height = video.videoHeight || VIDEO_CONSTRAINTS.height.ideal
 
     // 更新视频尺寸（用于绘制）
     videoSize.value = { width: canvas.width, height: canvas.height }
 
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
+    const ctx = canvas.getContext('2d', { willReadFrequently: false })
+    if (!ctx) {
+      console.warn('[Dashboard] 无法获取 Canvas 2D 上下文')
+      return
+    }
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
 
-    // 转换为 Base64
+    // 转换为 JPEG (质量 0.8)
     const imageData = canvas.toDataURL('image/jpeg', 0.8)
 
-    // 发送到 Python 服务器
-    const response = await fetch('http://127.0.0.1:8000/detect', {
+    // 发送到检测服务器
+    const response = await fetch(DETECTION_API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ image: imageData })
     })
 
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`)
+    }
+
     const result = await response.json()
-    if (result.success && result.detections) {
+    if (result.success && Array.isArray(result.detections)) {
       detections.value = result.detections
-      console.log(`[Dashboard] 收到 ${result.detections.length} 个检测结果`)
     }
   } catch (error) {
-    // 静默失败，避免刷屏
+    // 静默失败，避免日志刷屏
+    if (error instanceof Error && error.message.includes('Failed to fetch')) {
+      // 网络错误不记录
+      return
+    }
     console.warn('[Dashboard] 检测请求失败:', error)
   }
 }
 // ==================== 结束 ====================
 
 // ==================== 摄像头设备管理 ====================
-async function loadCameraDevices() {
+/**
+ * 加载并枚举摄像头设备
+ */
+async function loadCameraDevices(): Promise<void> {
   try {
     const devices = await navigator.mediaDevices.enumerateDevices()
     cameraDevices.value = devices.filter((d) => d.kind === 'videoinput')
 
-    // 自动选择第一个物理摄像头
+    // 自动选择第一个物理摄像头（过滤虚拟摄像头）
     if (cameraDevices.value.length > 0 && !selectedCameraId.value) {
+      const virtualKeywords = ['virtual', 'obs', 'eshare', 'snap camera']
       const physicalCamera = cameraDevices.value.find(
-        (d) =>
-          !d.label.toLowerCase().includes('virtual') &&
-          !d.label.toLowerCase().includes('obs') &&
-          !d.label.toLowerCase().includes('eshare')
+        (d) => !virtualKeywords.some(keyword => d.label.toLowerCase().includes(keyword))
       )
       selectedCameraId.value = physicalCamera?.deviceId || cameraDevices.value[0].deviceId
     }
 
     console.log(
-      '[Dashboard] 加载摄像头设备:',
-      cameraDevices.value.map((d) => ({
-        id: d.deviceId,
-        label: d.label
-      }))
+      `[Dashboard] 加载摄像头设备: 共 ${cameraDevices.value.length} 个`,
+      cameraDevices.value.map((d) => ({ id: d.deviceId.slice(0, 12), label: d.label }))
     )
   } catch (error) {
     console.error('[Dashboard] 加载摄像头设备失败:', error)
+    cameraDevices.value = []
   }
 }
 
 // ==================== 枪口热量模拟 ====================
 const muzzleHeat = ref(0)
-const MAX_MUZZLE_HEAT = 100
 let heatTimer: number | null = null
 
-const heatPercent = computed(() => Math.max(0, Math.min(1, muzzleHeat.value / MAX_MUZZLE_HEAT)))
+/**
+ * 热量百分比 (0-1)
+ */
+const heatPercent = computed(() => 
+  Math.max(0, Math.min(1, muzzleHeat.value / MAX_MUZZLE_HEAT))
+)
 
+/**
+ * 根据热量动态计算环形颜色 (绿 -> 红)
+ */
 const ringColor = computed(() => {
   const t = heatPercent.value
-  const r = Math.round(34 + (239 - 34) * t)
-  const g = Math.round(197 + (68 - 197) * t)
-  const b = Math.round(94 + (68 - 94) * t)
+  const r = Math.round(34 + (239 - 34) * t)   // 34 -> 239
+  const g = Math.round(197 + (68 - 197) * t)  // 197 -> 68
+  const b = Math.round(94 + (68 - 94) * t)    // 94 -> 68
   return `rgb(${r}, ${g}, ${b})`
 })
 
-const RING_R = 36
-const ringCircumference = 2 * Math.PI * RING_R
+/**
+ * 环形周长
+ */
+const ringCircumference = 2 * Math.PI * RING_RADIUS
 
-function startHeatSimulation() {
+/**
+ * 启动热量模拟动画
+ */
+function startHeatSimulation(): void {
   if (heatTimer) return
-  const start = performance.now()
+  
+  const startTime = performance.now()
   heatTimer = window.setInterval(() => {
-    const t = (performance.now() - start) / 1000
-    muzzleHeat.value = ((Math.sin((t * Math.PI) / 3) + 1) / 2) * MAX_MUZZLE_HEAT
-  }, 100)
+    const elapsedSeconds = (performance.now() - startTime) / 1000
+    // 正弦波模拟热量变化
+    muzzleHeat.value = ((Math.sin((elapsedSeconds * Math.PI) / 3) + 1) / 2) * MAX_MUZZLE_HEAT
+  }, HEAT_SIMULATION_INTERVAL)
 }
 
-function stopHeatSimulation() {
+/**
+ * 停止热量模拟动画
+ */
+function stopHeatSimulation(): void {
   if (heatTimer) {
     clearInterval(heatTimer)
     heatTimer = null
+    muzzleHeat.value = 0
   }
 }
 
 // ==================== 计算属性 ====================
-const selectedTeam = computed<'red' | 'blue' | null>(() => {
+/**
+ * 根据机器人名称判断所属队伍
+ */
+const selectedTeam = computed<TeamType>(() => {
   const name = selectedRobot.value
   if (name.includes('红')) return 'red'
   if (name.includes('蓝')) return 'blue'
@@ -251,38 +342,47 @@ const detectionStatusClass = computed(() => {
 })
 
 // ==================== WebRTC 控制 ====================
+/**
+ * 获取媒体流（摄像头）
+ */
 async function getMediaStream(): Promise<MediaStream> {
-  if (videoSource.value === 'camera') {
-    videoStatus.value = '请求摄像头权限...'
-
-    // 使用用户选中的摄像头设备
-    const deviceId = selectedCameraId.value
-
-    const constraints = {
-      video: {
-        deviceId: deviceId ? { exact: deviceId } : undefined,
-        width: { ideal: 1280 },
-        height: { ideal: 720 }
-      },
-      audio: false
-    }
-
-    console.log('[Dashboard] getUserMedia 约束:', constraints)
-    const stream = await navigator.mediaDevices.getUserMedia(constraints)
-
-    // 检查获取到的实际约束
-    const videoTrack = stream.getVideoTracks()[0]
-    const settings = videoTrack.getSettings()
-    console.log('[Dashboard] 实际摄像头设置:', settings)
-    console.log('[Dashboard] Track 标签:', videoTrack.label)
-
-    return stream
-  } else {
-    throw new Error('视频文件模式暂不支持 WebRTC，请使用摄像头模式')
+  if (videoSource.value !== 'camera') {
+    throw new Error('视频文件模式不支持 WebRTC')
   }
+
+  videoStatus.value = '请求摄像头权限...'
+
+  const constraints: MediaStreamConstraints = {
+    video: {
+      deviceId: selectedCameraId.value ? { exact: selectedCameraId.value } : undefined,
+      ...VIDEO_CONSTRAINTS
+    },
+    audio: false
+  }
+
+  console.log('[Dashboard] getUserMedia 约束:', constraints)
+  const stream = await navigator.mediaDevices.getUserMedia(constraints)
+
+  // 记录实际获取的设备信息
+  const videoTrack = stream.getVideoTracks()[0]
+  if (videoTrack) {
+    const settings = videoTrack.getSettings()
+    console.log('[Dashboard] 摄像头设置:', {
+      label: videoTrack.label,
+      width: settings.width,
+      height: settings.height,
+      deviceId: settings.deviceId
+    })
+  }
+
+  return stream
 }
 
-function cleanup() {
+/**
+ * 清理 WebRTC 资源和视频流
+ */
+function cleanup(): void {
+  // 销毁 Peer 连接
   if (peer1) {
     peer1.destroy()
     peer1 = null
@@ -291,133 +391,100 @@ function cleanup() {
     peer2.destroy()
     peer2 = null
   }
+  
+  // 停止所有媒体轨道
   if (localStream) {
-    localStream.getTracks().forEach((t) => t.stop())
+    localStream.getTracks().forEach((track) => {
+      track.stop()
+      console.log(`[Dashboard] 停止媒体轨道: ${track.kind}`)
+    })
     localStream = null
   }
+  
+  // 清空视频元素
   if (videoEl.value) {
     const video = videoEl.value
     video.srcObject = null
     video.src = ''
-    // 移除 pause() 调用，避免与后续 play() 冲突
   }
+  
+  console.log('[Dashboard] WebRTC 资源已清理')
 }
 
-async function startVideoFile() {
-  if (!videoEl.value) throw new Error('Video 元素未找到')
+/**
+ * 启动视频文件播放
+ */
+async function startVideoFile(): Promise<void> {
+  if (!videoEl.value) {
+    throw new Error('Video 元素未找到')
+  }
 
-  // 清理旧状态
-  if (peer1) {
-    peer1.destroy()
-    peer1 = null
-  }
-  if (peer2) {
-    peer2.destroy()
-    peer2 = null
-  }
+  // 清理旧的 WebRTC 连接
+  if (peer1) peer1.destroy()
+  if (peer2) peer2.destroy()
+  peer1 = null
+  peer2 = null
+  
   if (localStream) {
     localStream.getTracks().forEach((t) => t.stop())
     localStream = null
   }
 
-  console.log('[Dashboard] 通过 IPC 读取视频文件:', videoFilePath.value)
+  console.log('[Dashboard] 加载视频文件:', videoFilePath.value)
   videoStatus.value = '加载视频文件...'
 
   try {
-    // 通过 IPC 读取文件
+    // 通过 IPC 安全读取文件
     const arrayBuffer = await window.api.readVideoFile(videoFilePath.value)
     const blob = new Blob([arrayBuffer], { type: 'video/mp4' })
     const blobUrl = URL.createObjectURL(blob)
 
-    console.log('[Dashboard] 创建 Blob URL:', blobUrl)
+    console.log('[Dashboard] Blob URL 已创建，大小:', (arrayBuffer.byteLength / 1024 / 1024).toFixed(2), 'MB')
 
     const video = videoEl.value
     video.srcObject = null
     video.src = blobUrl
     video.loop = true
+    
     await video.play()
 
     videoStatus.value = ''
     cameraStatus.value = '视频文件播放中'
-    wasConnected.value = true // 标记已成功连接
-  } catch (error: any) {
+    wasConnected.value = true
+    
+    console.log('[Dashboard] 视频文件播放成功')
+  } catch (error) {
     console.error('[Dashboard] 加载视频失败:', error)
+    videoStatus.value = `加载失败: ${error instanceof Error ? error.message : '未知错误'}`
+    cameraStatus.value = '错误'
     throw error
   }
 }
 
-async function connect() {
-  if (isConnecting.value) return
+/**
+ * 连接视频源（摄像头或文件）
+ */
+async function connect(): Promise<void> {
+  if (isConnecting.value) {
+    console.log('[Dashboard] 连接中，跳过重复请求')
+    return
+  }
+  
   isConnecting.value = true
 
-  // 使用 queueMicrotask 让操作在微任务队列执行，UI 立即响应
+  // 使用微任务让 UI 立即响应
   queueMicrotask(async () => {
     try {
       if (videoSource.value === 'file') {
-        // 视频文件直接播放，不使用 WebRTC
         await startVideoFile()
-        isConnecting.value = false
         return
       }
 
-      // 摄像头使用 WebRTC
-      cleanup()
-      videoStatus.value = '请授权摄像头访问...'
-
-      // 强制 UI 更新后再请求权限
-      await new Promise((resolve) => requestAnimationFrame(resolve))
-
-      console.log('[Dashboard] 请求摄像头权限...')
-      localStream = await getMediaStream()
-      console.log('[Dashboard] 摄像头流获取成功, tracks:', localStream.getTracks().length)
-
-      // 使用 WebRTC peer 处理流（异步非阻塞）
-      videoStatus.value = '建立 WebRTC 连接...'
-
-      peer1 = new Peer({
-        initiator: true,
-        stream: localStream,
-        config: ICE_CONFIG,
-        trickle: false
-      })
-
-      peer2 = new Peer({
-        config: ICE_CONFIG,
-        trickle: false
-      })
-
-      peer1.on('signal', (data: any) => {
-        console.log('[Dashboard] Peer1 发送信号')
-        peer2!.signal(data)
-      })
-
-      peer2.on('signal', (data: any) => {
-        console.log('[Dashboard] Peer2 发送信号')
-        peer1!.signal(data)
-      })
-
-      peer2.on('stream', (remoteStream: MediaStream) => {
-        console.log('[Dashboard] Peer2 接收到流, tracks:', remoteStream.getTracks().length)
-        if (videoEl.value) {
-          videoEl.value.srcObject = remoteStream
-          videoStatus.value = ''
-          cameraStatus.value = '摄像头 WebRTC'
-          wasConnected.value = true // 标记已成功连接
-        }
-      })
-
-      peer1.on('error', (err: Error) => {
-        console.error('[Dashboard] Peer1 错误:', err)
-        videoStatus.value = '连接失败: ' + err.message
-      })
-
-      peer2.on('error', (err: Error) => {
-        console.error('[Dashboard] Peer2 错误:', err)
-        videoStatus.value = '连接失败: ' + err.message
-      })
-    } catch (error: any) {
+      // 摄像头模式：使用 WebRTC
+      await connectCamera()
+    } catch (error) {
       console.error('[Dashboard] 连接失败:', error)
-      videoStatus.value = `错误: ${error.message}`
+      videoStatus.value = `错误: ${error instanceof Error ? error.message : '未知错误'}`
       cameraStatus.value = '错误'
       cleanup()
     } finally {
@@ -426,17 +493,100 @@ async function connect() {
   })
 }
 
-// ==================== 键盘事件 ====================
-function handleKeyDown(event: KeyboardEvent) {
-  const key = event.key.toLowerCase()
-  if (key === 'p') isSettingsVisible.value = !isSettingsVisible.value
-  if (key === 'd') toggleDetection() // D 键切换检测
-  if (key === 'c') connect() // C 键连接
-  if (key === 'e') isCrosshairSettingsVisible.value = !isCrosshairSettingsVisible.value // E 键准星设置
+/**
+ * 连接摄像头（WebRTC 模式）
+ */
+async function connectCamera(): Promise<void> {
+  cleanup()
+  videoStatus.value = '请授权摄像头访问...'
+
+  // 等待下一帧渲染，确保 UI 更新
+  await new Promise((resolve) => requestAnimationFrame(resolve))
+
+  console.log('[Dashboard] 请求摄像头权限...')
+  localStream = await getMediaStream()
+  console.log('[Dashboard] 摄像头流获取成功, tracks:', localStream.getTracks().length)
+
+  videoStatus.value = '建立 WebRTC 连接...'
+
+  // 创建本地 Peer 连接（回环模式）
+  peer1 = new SimplePeer({
+    initiator: true,
+    stream: localStream,
+    config: ICE_CONFIG,
+    trickle: false
+  })
+
+  peer2 = new SimplePeer({
+    config: ICE_CONFIG,
+    trickle: false
+  })
+
+  // 信号交换
+  peer1.on('signal', (data: SimplePeer.SignalData) => {
+    console.log('[Dashboard] Peer1 -> Peer2 信号')
+    peer2!.signal(data)
+  })
+
+  peer2.on('signal', (data: SimplePeer.SignalData) => {
+    console.log('[Dashboard] Peer2 -> Peer1 信号')
+    peer1!.signal(data)
+  })
+
+  // 接收远程流
+  peer2.on('stream', (remoteStream: MediaStream) => {
+    console.log('[Dashboard] Peer2 接收到流, tracks:', remoteStream.getTracks().length)
+    if (videoEl.value) {
+      videoEl.value.srcObject = remoteStream
+      videoStatus.value = ''
+      cameraStatus.value = '摄像头 WebRTC'
+      wasConnected.value = true
+    }
+  })
+
+  // 错误处理
+  peer1.on('error', (err: Error) => {
+    console.error('[Dashboard] Peer1 错误:', err)
+    videoStatus.value = `Peer1 错误: ${err.message}`
+  })
+
+  peer2.on('error', (err: Error) => {
+    console.error('[Dashboard] Peer2 错误:', err)
+    videoStatus.value = `Peer2 错误: ${err.message}`
+  })
 }
 
-function handleReload() {
-  window.api?.reload()
+// ==================== 键盘事件 ====================
+/**
+ * 处理全局快捷键
+ */
+function handleKeyDown(event: KeyboardEvent): void {
+  const key = event.key.toLowerCase()
+  
+  switch (key) {
+    case 'p':
+      isSettingsVisible.value = !isSettingsVisible.value
+      break
+    case 'd':
+      toggleDetection()
+      break
+    case 'c':
+      connect()
+      break
+    case 'e':
+      isCrosshairSettingsVisible.value = !isCrosshairSettingsVisible.value
+      break
+  }
+}
+
+/**
+ * 重新加载应用
+ */
+function handleReload(): void {
+  if (window.api?.reload) {
+    console.log('[Dashboard] 重新加载应用...')
+    window.api.reload()
+  }
 }
 
 // ==================== 生命周期 ====================
@@ -455,46 +605,61 @@ const robotOptions = computed<SelectOption[]>(() => {
   }))
 })
 
+// ==================== 生命周期钩子 ====================
 onMounted(async () => {
+  console.log('[Dashboard] 组件已挂载')
+  
+  // 注册全局快捷键
   window.addEventListener('keydown', handleKeyDown)
 
   // 加载摄像头设备列表
   await loadCameraDevices()
 
+  // 加载机器人类型配置
   try {
     if (window.api?.getRobotTypes) {
       robotTypes.value = await window.api.getRobotTypes()
-      if (robotTypes.value.length) selectedRobot.value = robotTypes.value[0]
+      if (robotTypes.value.length > 0) {
+        selectedRobot.value = robotTypes.value[0]
+        console.log('[Dashboard] 默认选择机器人:', selectedRobot.value)
+      }
     }
-  } catch (e) {
-    console.warn('无法加载机器人类型', e)
+  } catch (error) {
+    console.warn('[Dashboard] 无法加载机器人类型:', error)
   }
 })
 
 onUnmounted(() => {
+  console.log('[Dashboard] 组件卸载中...')
+  
+  // 移除事件监听
   window.removeEventListener('keydown', handleKeyDown)
+  
+  // 清理资源
   cleanup()
   stopHeatSimulation()
-  // 停止检测
-  if (detectionInterval) {
-    clearInterval(detectionInterval)
-    detectionInterval = null
-  }
+  stopDetection()
 })
 
 onActivated(() => {
+  console.log('[Dashboard] 组件激活')
+  
+  // 启动热量模拟
   startHeatSimulation()
-  // 如果之前已连接，自动重连
+  
+  // 自动重连（如果之前已连接）
   if (wasConnected.value) {
-    console.log('[Dashboard] 检测到之前已连接，自动重连...')
+    console.log('[Dashboard] 自动重连视频源...')
     connect()
   }
 })
 
 onDeactivated(() => {
+  console.log('[Dashboard] 组件失活')
+  
+  // 清理资源（保留 wasConnected 状态）
   cleanup()
   stopHeatSimulation()
-  // 保留 wasConnected 状态，用于下次激活时自动重连
 })
 </script>
 
@@ -627,72 +792,295 @@ onDeactivated(() => {
 
     <Transition name="modal-fade">
       <div v-if="isSettingsVisible" class="modal-backdrop" @click="isSettingsVisible = false">
-        <div class="modal-content" style="width: 540px" @click.stop>
+        <div class="modal-content settings-modal" @click.stop>
           <button class="modal-close-btn" title="Close" @click="isSettingsVisible = false">
             ×
           </button>
-          <h3>参数设置</h3>
-          <div class="settings-grid">
-            <div class="settings-column">
-              <div class="form-item">
-                <label>视频源</label>
-                <div class="radio-group">
-                  <label class="radio-item">
+          
+          <div class="settings-header">
+            <h3>图传设置</h3>
+            <p class="settings-subtitle">配置视频源、网络参数和机器人类型</p>
+          </div>
+
+          <!-- 标签页导航 -->
+          <div class="tabs-nav">
+            <button 
+              class="tab-item" 
+              :class="{ active: activeTab === 'video' }"
+              @click="activeTab = 'video'"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect>
+                <path d="M16 3l-4 4-4-4"></path>
+              </svg>
+              <span>视频源</span>
+            </button>
+            <button 
+              class="tab-item" 
+              :class="{ active: activeTab === 'network' }"
+              @click="activeTab = 'network'"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="2" y1="12" x2="22" y2="12"></line>
+                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+              </svg>
+              <span>网络</span>
+            </button>
+            <button 
+              class="tab-item" 
+              :class="{ active: activeTab === 'robot' }"
+              @click="activeTab = 'robot'"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+              </svg>
+              <span>机器人</span>
+            </button>
+            <button 
+              class="tab-item" 
+              :class="{ active: activeTab === 'display' }"
+              @click="activeTab = 'display'"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M12 1v6m0 6v6M5.64 5.64l4.24 4.24m4.24 4.24l4.24 4.24M1 12h6m6 0h6M5.64 18.36l4.24-4.24m4.24-4.24l4.24-4.24"></path>
+              </svg>
+              <span>显示</span>
+            </button>
+          </div>
+
+          <!-- 标签页内容 -->
+          <div class="tabs-content">
+            <!-- 视频源标签页 -->
+            <div v-show="activeTab === 'video'" class="tab-panel">
+              <div class="panel-section">
+                <h4 class="section-title">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polygon points="23 7 16 12 23 17 23 7"></polygon>
+                    <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+                  </svg>
+                  输入源选择
+                </h4>
+                <div class="video-source-selector">
+                  <label class="source-card" :class="{ selected: videoSource === 'camera' }">
                     <input type="radio" v-model="videoSource" value="camera" />
-                    <span>本地摄像头</span>
+                    <div class="card-icon">
+                      <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                        <circle cx="12" cy="13" r="4"></circle>
+                      </svg>
+                    </div>
+                    <div class="card-content">
+                      <div class="card-title">本地摄像头</div>
+                      <div class="card-desc">使用USB摄像头或内置摄像头</div>
+                    </div>
                   </label>
-                  <label class="radio-item">
+                  <label class="source-card" :class="{ selected: videoSource === 'file' }">
                     <input type="radio" v-model="videoSource" value="file" />
-                    <span>视频文件</span>
+                    <div class="card-icon">
+                      <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path>
+                        <polyline points="13 2 13 9 20 9"></polyline>
+                        <polygon points="10 12 16 12 13 17 10 12"></polygon>
+                      </svg>
+                    </div>
+                    <div class="card-content">
+                      <div class="card-title">视频文件</div>
+                      <div class="card-desc">从本地文件播放视频</div>
+                    </div>
                   </label>
                 </div>
               </div>
-              <div v-if="videoSource === 'file'" class="form-item">
-                <label for="video-file">视频文件路径</label>
-                <div class="path-input-group">
-                  <input
-                    id="video-file"
-                    v-model="videoFilePath"
-                    type="text"
-                    placeholder="例: e:\\video.mp4"
-                  />
-                  <button class="browse-btn" @click="handleBrowseVideoFile">浏览</button>
-                </div>
-              </div>
-              <div v-if="videoSource === 'camera'" class="form-item">
-                <label for="camera-device">摄像头设备</label>
+
+              <!-- 摄像头设备选择 -->
+              <div v-if="videoSource === 'camera'" class="panel-section">
+                <h4 class="section-title">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect>
+                    <polyline points="16 3 12 7 8 3"></polyline>
+                  </svg>
+                  摄像头设备
+                </h4>
                 <CustomSelect
                   v-model="selectedCameraId"
                   :options="cameraOptions"
-                  placeholder="选择摄像头..."
+                  placeholder="选择摄像头设备..."
                 />
+                <div class="hint-text">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <line x1="12" y1="16" x2="12" y2="12"></line>
+                    <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                  </svg>
+                  已检测到 {{ cameraDevices.length }} 个摄像头设备
+                </div>
               </div>
-              <div class="form-item">
-                <label for="ip">IP 地址</label>
-                <input id="ip" v-model="ipAddress" type="text" />
-              </div>
-              <div class="form-item">
-                <label for="serial">图传串口</label>
-                <input id="serial" v-model="serialPort" type="text" />
+
+              <!-- 视频文件路径 -->
+              <div v-if="videoSource === 'file'" class="panel-section">
+                <h4 class="section-title">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                  </svg>
+                  文件路径
+                </h4>
+                <div class="path-input-group">
+                  <input
+                    v-model="videoFilePath"
+                    type="text"
+                    placeholder="例: e:\\video.mp4"
+                    class="path-input"
+                  />
+                  <button class="browse-btn" @click="handleBrowseVideoFile">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                    </svg>
+                    浏览
+                  </button>
+                </div>
               </div>
             </div>
-            <div class="settings-column">
-              <div class="form-item">
-                <label for="robot-type">机器人类型</label>
+
+            <!-- 网络标签页 -->
+            <div v-show="activeTab === 'network'" class="tab-panel">
+              <div class="panel-section">
+                <h4 class="section-title">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <line x1="2" y1="12" x2="22" y2="12"></line>
+                    <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+                  </svg>
+                  网络连接
+                </h4>
+                <div class="form-item">
+                  <label for="ip">IP 地址</label>
+                  <input 
+                    id="ip" 
+                    v-model="ipAddress" 
+                    type="text" 
+                    placeholder="例: 192.168.1.10"
+                  />
+                </div>
+                <div class="form-item">
+                  <label for="serial">图传串口</label>
+                  <input 
+                    id="serial" 
+                    v-model="serialPort" 
+                    type="text" 
+                    placeholder="例: COM3"
+                  />
+                </div>
+                <div class="hint-text">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <line x1="12" y1="16" x2="12" y2="12"></line>
+                    <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                  </svg>
+                  确保设备在同一局域网内
+                </div>
+              </div>
+            </div>
+
+            <!-- 机器人标签页 -->
+            <div v-show="activeTab === 'robot'" class="tab-panel">
+              <div class="panel-section">
+                <h4 class="section-title">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                  </svg>
+                  机器人型号
+                </h4>
                 <CustomSelect
                   v-model="selectedRobot"
                   :options="robotOptions"
-                  placeholder="选择机器人..."
+                  placeholder="选择机器人类型..."
                 />
+                <div class="hint-text">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <line x1="12" y1="16" x2="12" y2="12"></line>
+                    <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                  </svg>
+                  选择的机器人类型将影响UI配色方案
+                </div>
+              </div>
+            </div>
+
+            <!-- 显示标签页 -->
+            <div v-show="activeTab === 'display'" class="tab-panel">
+              <div class="panel-section">
+                <h4 class="section-title">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path d="M12 1v6m0 6v6M5.64 5.64l4.24 4.24m4.24 4.24l4.24 4.24M1 12h6m6 0h6M5.64 18.36l4.24-4.24m4.24-4.24l4.24-4.24"></path>
+                  </svg>
+                  准星与界面
+                </h4>
+                <button class="action-card" @click="isCrosshairSettingsVisible = true">
+                  <div class="action-icon">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <circle cx="12" cy="12" r="10"></circle>
+                      <circle cx="12" cy="12" r="3"></circle>
+                      <line x1="12" y1="2" x2="12" y2="5"></line>
+                      <line x1="12" y1="19" x2="12" y2="22"></line>
+                      <line x1="2" y1="12" x2="5" y2="12"></line>
+                      <line x1="19" y1="12" x2="22" y2="12"></line>
+                    </svg>
+                  </div>
+                  <div class="action-content">
+                    <div class="action-title">自定义准星</div>
+                    <div class="action-desc">调整准星样式、颜色和大小</div>
+                  </div>
+                  <svg class="action-arrow" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="9 18 15 12 9 6"></polyline>
+                  </svg>
+                </button>
+                <button class="action-card" @click="handleReload">
+                  <div class="action-icon">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <polyline points="23 4 23 10 17 10"></polyline>
+                      <polyline points="1 20 1 14 7 14"></polyline>
+                      <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                    </svg>
+                  </div>
+                  <div class="action-content">
+                    <div class="action-title">刷新界面</div>
+                    <div class="action-desc">重新加载所有UI组件</div>
+                  </div>
+                  <svg class="action-arrow" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="9 18 15 12 9 6"></polyline>
+                  </svg>
+                </button>
               </div>
             </div>
           </div>
-          <div class="modal-actions">
-            <button class="modal-button-secondary" @click="isCrosshairSettingsVisible = true">
-              自定义准星 (E)
-            </button>
-            <button class="modal-button-secondary" @click="handleReload">刷新界面</button>
-            <button class="modal-button-primary" @click="connect">连接</button>
+
+          <!-- 底部操作栏 -->
+          <div class="settings-footer">
+            <div class="footer-info">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              </svg>
+              <span>按 <kbd>P</kbd> 关闭菜单</span>
+            </div>
+            <div class="footer-actions">
+              <button class="modal-button-secondary" @click="isSettingsVisible = false">
+                取消
+              </button>
+              <button class="modal-button-primary" @click="connect(); isSettingsVisible = false">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="16 3 21 3 21 8"></polyline>
+                  <line x1="4" y1="20" x2="21" y2="3"></line>
+                  <polyline points="21 16 21 21 16 21"></polyline>
+                  <line x1="15" y1="15" x2="21" y2="21"></line>
+                  <line x1="4" y1="4" x2="9" y2="9"></line>
+                </svg>
+                应用并连接
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -919,6 +1307,399 @@ onDeactivated(() => {
   gap: 12px;
 }
 
+/* 新设置模态框样式 */
+.settings-modal {
+  width: 720px !important;
+  max-width: 95vw;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(135deg, rgba(15, 15, 20, 0.98) 0%, rgba(20, 20, 30, 0.98) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.8);
+}
+
+.settings-header {
+  padding: 24px 28px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.settings-header h3 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  color: #fff;
+  letter-spacing: -0.02em;
+}
+
+.settings-subtitle {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+/* 标签页导航 */
+.tabs-nav {
+  display: flex;
+  gap: 4px;
+  padding: 0 24px;
+  background: rgba(0, 0, 0, 0.2);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.tab-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px;
+  background: none;
+  border: none;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+  position: relative;
+  border-radius: 8px 8px 0 0;
+}
+
+.tab-item svg {
+  transition: transform 0.2s;
+}
+
+.tab-item:hover {
+  color: rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.tab-item.active {
+  color: #fff;
+  background: linear-gradient(180deg, rgba(59, 130, 246, 0.15) 0%, rgba(59, 130, 246, 0.05) 100%);
+}
+
+.tab-item.active::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #3b82f6, transparent);
+}
+
+.tab-item.active svg {
+  transform: scale(1.1);
+}
+
+/* 标签页内容 */
+.tabs-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px 28px;
+  min-height: 320px;
+}
+
+.tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.section-title svg {
+  opacity: 0.7;
+}
+
+/* 视频源卡片选择器 */
+.video-source-selector {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.source-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 16px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 2px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.source-card input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.source-card:hover {
+  border-color: rgba(59, 130, 246, 0.4);
+  background: rgba(59, 130, 246, 0.08);
+  transform: translateY(-2px);
+}
+
+.source-card.selected {
+  border-color: #3b82f6;
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.15) 0%, rgba(59, 130, 246, 0.08) 100%);
+  box-shadow: 0 0 20px rgba(59, 130, 246, 0.2);
+}
+
+.source-card.selected::before {
+  content: '✓';
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #3b82f6;
+  color: white;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: bold;
+}
+
+.card-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 12px;
+  transition: all 0.25s;
+}
+
+.source-card:hover .card-icon {
+  background: rgba(59, 130, 246, 0.15);
+}
+
+.source-card.selected .card-icon {
+  background: rgba(59, 130, 246, 0.25);
+}
+
+.card-icon svg {
+  opacity: 0.6;
+  transition: all 0.25s;
+}
+
+.source-card:hover .card-icon svg,
+.source-card.selected .card-icon svg {
+  opacity: 1;
+  stroke: #3b82f6;
+}
+
+.card-content {
+  text-align: center;
+}
+
+.card-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+  margin-bottom: 4px;
+}
+
+.card-desc {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.45);
+  line-height: 1.4;
+}
+
+/* 操作卡片 */
+.action-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 18px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  width: 100%;
+  text-align: left;
+  color: inherit;
+}
+
+.action-card:hover {
+  background: rgba(59, 130, 246, 0.08);
+  border-color: rgba(59, 130, 246, 0.3);
+  transform: translateX(4px);
+}
+
+.action-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 10px;
+  transition: all 0.25s;
+}
+
+.action-card:hover .action-icon {
+  background: rgba(59, 130, 246, 0.15);
+}
+
+.action-icon svg {
+  opacity: 0.6;
+  transition: all 0.25s;
+}
+
+.action-card:hover .action-icon svg {
+  opacity: 1;
+  stroke: #3b82f6;
+}
+
+.action-content {
+  flex: 1;
+}
+
+.action-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+  margin-bottom: 4px;
+}
+
+.action-desc {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.action-arrow {
+  flex-shrink: 0;
+  opacity: 0.3;
+  transition: all 0.25s;
+}
+
+.action-card:hover .action-arrow {
+  opacity: 0.8;
+  transform: translateX(4px);
+}
+
+/* 提示文本 */
+.hint-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.15);
+  border-radius: 8px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
+  line-height: 1.5;
+}
+
+.hint-text svg {
+  flex-shrink: 0;
+  opacity: 0.6;
+  stroke: #3b82f6;
+}
+
+/* 底部栏 */
+.settings-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 28px;
+  background: rgba(0, 0, 0, 0.3);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.footer-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.footer-info svg {
+  opacity: 0.5;
+}
+
+.footer-info kbd {
+  display: inline-block;
+  padding: 2px 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+  font-family: 'Consolas', 'Monaco', monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.footer-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.modal-button-primary,
+.modal-button-secondary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.modal-button-primary svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* 路径输入组 */
+.path-input {
+  flex: 1;
+  padding: 10px 14px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #fff;
+  border-radius: 8px;
+  font-size: 13px;
+  transition: all 0.2s;
+}
+
+.path-input:focus {
+  outline: none;
+  border-color: rgba(59, 130, 246, 0.5);
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.path-input-group .browse-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .modal-wide {
   width: 900px !important;
   max-width: 95vw;
@@ -927,18 +1708,29 @@ onDeactivated(() => {
 .form-item {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
+
 .form-item label {
-  color: rgba(255, 255, 255, 0.6);
+  color: rgba(255, 255, 255, 0.7);
   font-size: 13px;
+  font-weight: 500;
 }
+
 .form-item input {
-  padding: 8px 10px;
+  padding: 10px 14px;
   background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   color: #fff;
-  border-radius: 6px;
+  border-radius: 8px;
+  font-size: 13px;
+  transition: all 0.2s;
+}
+
+.form-item input:focus {
+  outline: none;
+  border-color: rgba(59, 130, 246, 0.5);
+  background: rgba(0, 0, 0, 0.35);
 }
 
 .checkbox-item {
@@ -947,10 +1739,12 @@ onDeactivated(() => {
   gap: 10px;
   user-select: none;
 }
+
 .checkbox-item label {
   color: var(--ev-c-text-2);
   cursor: pointer;
 }
+
 .checkbox-item input {
   cursor: pointer;
 }
