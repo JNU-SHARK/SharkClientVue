@@ -105,10 +105,10 @@ function startPythonServer(pythonProjectPath: string): void {
     }
 
     // 使用虚拟环境中的 Python 启动 FastAPI 服务器
-    // Windows: venv\Scripts\python.exe, Linux/Mac: venv/bin/python
+    // Windows: .venv\Scripts\python.exe, Linux/Mac: .venv/bin/python
     const pythonExecutable = process.platform === 'win32' 
-      ? join(pythonProjectPath, 'venv', 'Scripts', 'python.exe')
-      : join(pythonProjectPath, 'venv', 'bin', 'python')
+      ? join(pythonProjectPath, '.venv', 'Scripts', 'python.exe')
+      : join(pythonProjectPath, '.venv', 'bin', 'python')
     
     pythonProcess = spawn(pythonExecutable, ['server/main.py'], {
       cwd: pythonProjectPath,

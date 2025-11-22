@@ -9,6 +9,7 @@ import CustomSelect, { type SelectOption } from '../components/CustomSelect.vue'
 
 // ==================== 常量定义 ====================
 const DETECTION_API_URL = 'http://127.0.0.1:8000/detect'
+const DETECTION_WS_URL = 'ws://127.0.0.1:8000/ws/detect'
 const VIDEO_CONSTRAINTS = {
   width: { ideal: 1280 },
   height: { ideal: 720 }
@@ -64,7 +65,8 @@ const detectionConfig = ref({
   armorConf: 0.25,      // 装甲板置信度阈值
   carConf: 0.25,        // 车辆置信度阈值
   iouThreshold: 0.45,   // NMS IoU阈值
-  maxSize: 1280         // 服务器端降采样
+  maxSize: 1280,        // 服务器端降采样
+  roiExpand: 0.15       // ROI扩展比例 (15%)
 })
 
 // 视频状态
@@ -105,6 +107,9 @@ const detections = ref<Detection[]>([])
 const videoSize = ref({ width: 0, height: 0 })
 const detectionServerStatus = ref<DetectionServerStatus>('stopped')
 let detectionFrameId: number | null = null
+let detectionWebSocket: WebSocket | null = null
+let wsReconnectTimer: number | null = null
+let isProcessingFrame = false  // 流控标志：防止消息堆积
 
 // 性能统计
 const detectionStats = ref({
@@ -130,6 +135,7 @@ if (window.api?.onPythonServerStatus) {
     } else if (status === 'stopped') {
       detectionServerStatus.value = 'stopped'
       detectionEnabled.value = false
+      disconnectDetectionWebSocket()
       if (detectionFrameId) {
         cancelAnimationFrame(detectionFrameId)
         detectionFrameId = null
@@ -137,6 +143,104 @@ if (window.api?.onPythonServerStatus) {
       detections.value = []
     }
   })
+}
+
+/**
+ * 连接WebSocket检测服务
+ */
+const connectDetectionWebSocket = (): void => {
+  if (detectionWebSocket?.readyState === WebSocket.OPEN) {
+    console.log('[WebSocket] 已连接，无需重新连接')
+    return
+  }
+
+  console.log('[WebSocket] 开始连接检测服务...')
+  
+  try {
+    detectionWebSocket = new WebSocket(DETECTION_WS_URL)
+    detectionWebSocket.binaryType = 'arraybuffer'
+
+    detectionWebSocket.onopen = () => {
+      console.log('[WebSocket] 连接成功')
+      if (wsReconnectTimer) {
+        clearTimeout(wsReconnectTimer)
+        wsReconnectTimer = null
+      }
+    }
+
+    detectionWebSocket.onmessage = (event) => {
+      try {
+        const result = JSON.parse(event.data)
+        const fetchEndTime = performance.now()
+        
+        // 释放流控锁
+        isProcessingFrame = false
+        
+        if (result.success && Array.isArray(result.detections)) {
+          const renderStart = performance.now()
+          detections.value = result.detections
+          const renderEnd = performance.now()
+
+          // 更新性能统计
+          const endTime = performance.now()
+          detectionStats.value.inferenceTime = Math.round((result.inference_time || 0) * 1000)
+          detectionStats.value.networkTime = Math.round(fetchEndTime - (detectionStats.value.lastUpdateTime || fetchEndTime))
+          detectionStats.value.renderTime = Math.round(renderEnd - renderStart)
+          detectionStats.value.totalLatency = Math.round(endTime - (detectionStats.value.lastUpdateTime || endTime))
+          detectionStats.value.processingTime = detectionStats.value.totalLatency
+
+          // FPS计算
+          frameCount++
+          const now = performance.now()
+          if (now - fpsStartTime >= 1000) {
+            detectionStats.value.currentFPS = Math.round((frameCount * 1000) / (now - fpsStartTime))
+            frameCount = 0
+            fpsStartTime = now
+          }
+        } else if (!result.success) {
+          console.error('[WebSocket] 检测失败:', result.error)
+        }
+      } catch (error) {
+        console.error('[WebSocket] 解析结果失败:', error)
+        isProcessingFrame = false  // 出错也要释放锁
+      }
+    }
+
+    detectionWebSocket.onerror = (error) => {
+      console.error('[WebSocket] 连接错误:', error)
+    }
+
+    detectionWebSocket.onclose = () => {
+      console.log('[WebSocket] 连接关闭')
+      detectionWebSocket = null
+      
+      // 如果检测仍然启用，尝试3秒后重连
+      if (detectionEnabled.value) {
+        console.log('[WebSocket] 3秒后尝试重连...')
+        wsReconnectTimer = window.setTimeout(() => {
+          connectDetectionWebSocket()
+        }, 3000)
+      }
+    }
+  } catch (error) {
+    console.error('[WebSocket] 创建连接失败:', error)
+  }
+}
+
+/**
+ * 断开WebSocket连接
+ */
+const disconnectDetectionWebSocket = (): void => {
+  if (wsReconnectTimer) {
+    clearTimeout(wsReconnectTimer)
+    wsReconnectTimer = null
+  }
+  
+  if (detectionWebSocket) {
+    console.log('[WebSocket] 断开连接')
+    detectionWebSocket.close()
+    detectionWebSocket = null
+  }
 }
 
 /**
@@ -155,6 +259,7 @@ async function toggleDetection(): Promise<void> {
  */
 function stopDetection(): void {
   detectionEnabled.value = false
+  disconnectDetectionWebSocket()
   if (detectionFrameId) {
     cancelAnimationFrame(detectionFrameId)
     detectionFrameId = null
@@ -190,6 +295,10 @@ async function startDetection(): Promise<void> {
     if (result.success) {
       detectionServerStatus.value = 'running'
       detectionEnabled.value = true
+      
+      // 连接WebSocket
+      connectDetectionWebSocket()
+      
       startDetectionLoop()
       console.log('[Dashboard] 检测服务启动成功')
     } else {
@@ -229,10 +338,21 @@ function startDetectionLoop(): void {
 async function captureAndDetect(): Promise<void> {
   const video = videoEl.value
   if (!video || video.paused || video.ended) return
-
-  const startTime = performance.now()
+  
+  // 检查WebSocket连接状态
+  if (!detectionWebSocket || detectionWebSocket.readyState !== WebSocket.OPEN) {
+    return
+  }
+  
+  // 流控：如果上一帧还在处理，跳过本帧
+  if (isProcessingFrame) {
+    return
+  }
 
   try {
+    // 标记开始处理
+    isProcessingFrame = true
+    
     // 创建离屏 Canvas 捕获当前帧
     const canvas = document.createElement('canvas')
     canvas.width = video.videoWidth || VIDEO_CONSTRAINTS.width.ideal
@@ -244,6 +364,7 @@ async function captureAndDetect(): Promise<void> {
     const ctx = canvas.getContext('2d', { willReadFrequently: false })
     if (!ctx) {
       console.warn('[Dashboard] 无法获取 Canvas 2D 上下文')
+      isProcessingFrame = false
       return
     }
 
@@ -251,65 +372,63 @@ async function captureAndDetect(): Promise<void> {
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
     const captureEnd = performance.now()
 
-    // 转换为 JPEG (质量 0.8)
+    // 转换为 JPEG Blob (质量 0.8)
     const encodeStart = performance.now()
-    const imageData = canvas.toDataURL('image/jpeg', 0.8)
-    const encodeEnd = performance.now()
-
-    const fetchStartTime = performance.now()
-    
-    // 发送到检测服务器 (使用配置的检测参数)
-    const response = await fetch(DETECTION_API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        image: imageData,
-        armor_conf: detectionConfig.value.armorConf,
-        car_conf: detectionConfig.value.carConf,
-        iou_threshold: detectionConfig.value.iouThreshold,
-        max_size: detectionConfig.value.maxSize
-      })
+    const blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob(resolve, 'image/jpeg', 0.8)
     })
-
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`)
-    }
-
-    const result = await response.json()
-    const fetchEndTime = performance.now()
     
-    if (result.success && Array.isArray(result.detections)) {
-      const renderStart = performance.now()
-      detections.value = result.detections
-      const renderEnd = performance.now()
-      
-      // 更新性能统计
-      const endTime = performance.now()
-      detectionStats.value.captureTime = Math.round(captureEnd - captureStart)
-      detectionStats.value.encodeTime = Math.round(encodeEnd - encodeStart)
-      detectionStats.value.inferenceTime = Math.round((result.inference_time || 0) * 1000)
-      detectionStats.value.networkTime = Math.round(fetchEndTime - fetchStartTime - detectionStats.value.inferenceTime)
-      detectionStats.value.renderTime = Math.round(renderEnd - renderStart)
-      detectionStats.value.processingTime = Math.round(endTime - startTime)
-      detectionStats.value.totalLatency = Math.round(endTime - fetchStartTime)
-      detectionStats.value.lastUpdateTime = Date.now()
-      
-      // 计算 FPS
-      frameCount++
-      const elapsed = (endTime - fpsStartTime) / 1000
-      if (elapsed >= 1.0) {
-        detectionStats.value.currentFPS = Math.round(frameCount / elapsed)
-        frameCount = 0
-        fpsStartTime = endTime
-      }
-    }
-  } catch (error) {
-    // 静默失败，避免日志刷屏
-    if (error instanceof Error && error.message.includes('Failed to fetch')) {
-      // 网络错误不记录
+    if (!blob) {
+      console.warn('[Dashboard] JPEG编码失败')
       return
     }
-    console.warn('[Dashboard] 检测请求失败:', error)
+    
+    const encodeEnd = performance.now()
+
+    // 准备配置JSON
+    const config = {
+      armor_conf: detectionConfig.value.armorConf,
+      car_conf: detectionConfig.value.carConf,
+      iou_threshold: detectionConfig.value.iouThreshold,
+      max_size: detectionConfig.value.maxSize,
+      roi_expand: detectionConfig.value.roiExpand
+    }
+    
+    const configStr = JSON.stringify(config)
+    const configBytes = new TextEncoder().encode(configStr)
+    
+    // 读取JPEG二进制数据
+    const jpegArrayBuffer = await blob.arrayBuffer()
+    
+    // 构建消息：[4字节配置长度][配置JSON][JPEG数据]
+    const message = new Uint8Array(4 + configBytes.length + jpegArrayBuffer.byteLength)
+    const view = new DataView(message.buffer)
+    
+    // 写入配置长度（小端序）
+    view.setUint32(0, configBytes.length, true)
+    
+    // 写入配置JSON
+    message.set(configBytes, 4)
+    
+    // 写入JPEG数据
+    message.set(new Uint8Array(jpegArrayBuffer), 4 + configBytes.length)
+    
+    // 发送二进制消息
+    detectionStats.value.lastUpdateTime = performance.now()
+    detectionWebSocket.send(message.buffer)
+    
+    // 更新统计（捕获和编码）
+    detectionStats.value.captureTime = Math.round(captureEnd - captureStart)
+    detectionStats.value.encodeTime = Math.round(encodeEnd - encodeStart)
+    
+  } catch (error) {
+    // 释放流控锁
+    isProcessingFrame = false
+    
+    // 静默失败，避免日志刷屏
+    if (error instanceof Error && !error.message.includes('Failed to fetch')) {
+      console.warn('[Dashboard] 检测请求失败:', error)
+    }
   }
 }
 // ==================== 结束 ====================
@@ -1296,6 +1415,22 @@ onDeactivated(() => {
                     class="slider"
                   />
                   <div class="slider-hint">服务器端降采样，降低可提升性能</div>
+                </div>
+
+                <div class="slider-group">
+                  <label class="slider-label">
+                    <span class="label-text">ROI 扩展比例</span>
+                    <span class="label-value">{{ (detectionConfig.roiExpand * 100).toFixed(0) }}%</span>
+                  </label>
+                  <input 
+                    type="range" 
+                    v-model.number="detectionConfig.roiExpand" 
+                    min="0.0" 
+                    max="0.5" 
+                    step="0.05"
+                    class="slider"
+                  />
+                  <div class="slider-hint">车辆边界框扩展范围，用于装甲板检测</div>
                 </div>
               </div>
             </div>
