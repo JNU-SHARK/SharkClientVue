@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, watch, computed } from 'vue'
+import { reactive, watch, computed, ref } from 'vue'
 
 type RobotStatus = Partial<{
   aimAssist: boolean
@@ -14,6 +14,11 @@ const props = defineProps({
   robotStatus: {
     type: Object as () => RobotStatus,
     default: () => ({})
+  },
+  // 是否显示剩余时间
+  showRemainingTime: {
+    type: Boolean,
+    default: false
   }
 })
 
@@ -53,25 +58,172 @@ const capacitorWidth = computed(() => {
   const energy = Math.max(0, Math.min(localStatus.overcharge || 0, MAX_CAPACITOR_ENERGY))
   return (energy / MAX_CAPACITOR_ENERGY) * 100
 })
+
+// 剩余时间相关
+const MAX_TIME = 10 * 60 // 10分钟，单位秒
+const remainingTime = ref(MAX_TIME)
+let timer: number | null = null
+
+// 比赛状态
+type MatchStatus = 'waiting' | 'technical_pause' | 'paused' | 'running'
+const matchStatus = ref<MatchStatus>('waiting')
+
+// 比分状态
+const score = ref({ red: 0, blue: 0 })
+
+// 状态显示配置
+const statusConfig = {
+  waiting: {
+    text: '等待开始',
+    color: '#60a5fa',
+    glowColor: '59, 130, 246'
+  },
+  technical_pause: {
+    text: '技术暂停',
+    color: '#f59e0b',
+    glowColor: '245, 158, 11'
+  },
+  paused: {
+    text: '比赛暂停',
+    color: '#ef4444',
+    glowColor: '239, 68, 68'
+  },
+  running: {
+    text: null, // 显示时间
+    color: '#10b981',
+    glowColor: '16, 185, 129'
+  }
+}
+
+// 当前状态配置
+const currentStatusConfig = computed(() => statusConfig[matchStatus.value])
+
+// 显示文本
+const displayText = computed(() => {
+  if (matchStatus.value === 'running') {
+    return formattedTime.value
+  }
+  return currentStatusConfig.value.text
+})
+
+// 格式化剩余时间为 MM:SS
+const formattedTime = computed(() => {
+  const minutes = Math.floor(remainingTime.value / 60)
+  const seconds = remainingTime.value % 60
+  return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`
+})
+
+// 启动倒计时
+function startCountdown(): void {
+  if (timer || matchStatus.value !== 'running') return
+  
+  timer = window.setInterval(() => {
+    if (remainingTime.value > 0) {
+      remainingTime.value--
+    } else {
+      stopCountdown()
+      matchStatus.value = 'waiting' // 时间到后回到等待状态
+    }
+  }, 1000)
+}
+
+// 停止倒计时
+function stopCountdown(): void {
+  if (timer) {
+    clearInterval(timer)
+    timer = null
+  }
+}
+
+// 切换比赛状态
+function setMatchStatus(status: MatchStatus): void {
+  const oldStatus = matchStatus.value
+  matchStatus.value = status
+  
+  if (status === 'running' && oldStatus !== 'running') {
+    startCountdown()
+  } else if (status !== 'running' && oldStatus === 'running') {
+    stopCountdown()
+  }
+  
+  // 重置时间（如果需要）
+  if (status === 'waiting') {
+    remainingTime.value = MAX_TIME
+  }
+}
+
+// 修改比分
+function updateScore(team: 'red' | 'blue', increment: number): void {
+  if (team === 'red') {
+    score.value.red = Math.max(0, score.value.red + increment)
+  } else {
+    score.value.blue = Math.max(0, score.value.blue + increment)
+  }
+}
+
+// 重置比分
+function resetScore(): void {
+  score.value = { red: 0, blue: 0 }
+}
+
+// 监听主进程状态变化
+if (window.api?.onMatchStatusChanged) {
+  window.api.onMatchStatusChanged((status: MatchStatus) => {
+    console.log('[StatusBar] 比赛状态变化:', status)
+    setMatchStatus(status)
+  })
+}
+
+// 暴露方法给父组件
+defineExpose({
+  setMatchStatus,
+  updateScore,
+  resetScore
+})
 </script>
 
 <template>
   <div class="status-bar-container">
     <div class="status-bar">
-      <div v-for="(label, key) in STATUS_LABELS" :key="key" class="status-item">
-        <!-- 常规 LED 指示灯 -->
-        <template v-if="key !== 'overcharge'">
-          <div class="led" :class="{ on: localStatus[key] }"></div>
-          <div class="status-name">{{ label }}</div>
-        </template>
-        <!-- 超电能量条 -->
-        <template v-else>
-          <div class="capacitor-bar">
-            <div class="capacitor-fill" :style="{ width: `${capacitorWidth}%` }"></div>
-          </div>
-          <div class="status-name">{{ label }} ({{ localStatus.overcharge }}J)</div>
-        </template>
+      <!-- 最左侧比分显示 -->
+      <div class="score-display">
+        <span class="score-red">{{ score.red }}</span>
+        <span class="score-separator">-</span>
+        <span class="score-blue">{{ score.blue }}</span>
       </div>
+
+      <!-- 中间状态项 -->
+      <div class="status-items-left">
+        <div v-for="(label, key) in STATUS_LABELS" :key="key" class="status-item">
+          <!-- 常规 LED 指示灯 -->
+          <template v-if="key !== 'overcharge'">
+            <div class="led" :class="{ on: localStatus[key] }"></div>
+            <div class="status-name">{{ label }}</div>
+          </template>
+          <!-- 超电能量条 -->
+          <template v-else>
+            <div class="capacitor-bar">
+              <div class="capacitor-fill" :style="{ width: `${capacitorWidth}%` }"></div>
+            </div>
+            <div class="status-name">{{ label }} ({{ localStatus.overcharge }}J)</div>
+          </template>
+        </div>
+      </div>
+
+      <!-- 居中剩余时间 -->
+      <div v-if="showRemainingTime" class="remaining-time">
+        <div 
+          class="time-display" 
+          :class="{ 'time-display-large': matchStatus === 'running' }"
+          :style="{ 
+            color: currentStatusConfig.color
+          }"
+        >
+          {{ displayText }}
+        </div>
+      </div>
+
+      <!-- 右侧可以添加其他内容，如果需要 -->
     </div>
   </div>
 </template>
@@ -88,9 +240,10 @@ const capacitorWidth = computed(() => {
 
 .status-bar {
   display: flex;
-  gap: 16px;
-  padding: 8px 16px;
   align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 8px 16px;
   background-color: rgba(25, 28, 38, 0.3);
   backdrop-filter: blur(30px) saturate(1.2);
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -99,6 +252,34 @@ const capacitorWidth = computed(() => {
     0 4px 12px rgba(0, 0, 0, 0.2);
   border-radius: 12px;
   pointer-events: auto; /* 恢复状态栏本身的鼠标事件 */
+}
+
+.score-display {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.score-red {
+  color: #ef4444;
+}
+
+.score-blue {
+  color: #3b82f6;
+}
+
+.score-separator {
+  color: rgba(255, 255, 255, 0.7);
+  font-weight: 500;
+}
+
+.status-items-left {
+  display: flex;
+  gap: 16px;
+  flex: 1;
 }
 
 .status-item {
@@ -151,5 +332,34 @@ const capacitorWidth = computed(() => {
   background: linear-gradient(90deg, #f59e0b, #fbbf24);
   box-shadow: 0 0 12px rgba(245, 158, 11, 0.8);
   transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* 剩余时间样式 */
+.remaining-time {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 100px;
+}
+
+.time-display {
+  font-size: 16px;
+  font-weight: 600;
+  opacity: 0.95;
+  animation: timeGlow 2s ease-in-out infinite alternate;
+}
+
+.time-display-large {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+@keyframes timeGlow {
+  from {
+    filter: brightness(1);
+  }
+  to {
+    filter: brightness(1.2);
+  }
 }
 </style>

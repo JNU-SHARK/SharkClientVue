@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, provide } from 'vue'
 import TitleBar from './components/TitleBar.vue'
 import Dashboard from './views/Dashboard.vue'
 import Telemetry from './views/Telemetry.vue'
@@ -31,11 +31,28 @@ const robotStatus = ref({
   overcharge: 1500
 })
 
+const statusBarRef = ref()
+
 const isFullScreen = ref(true)
 let cleanupListener: (() => void) | null = null
 
 // 修改: 更新计算属性以包含 Telemetry 页面
 const isFullScreenContentActive = computed(() => ['Dashboard', 'Telemetry'].includes(current.value))
+
+// 提供给子组件的方法
+const updateScore = (team: 'red' | 'blue', increment: number) => {
+  statusBarRef.value?.updateScore(team, increment)
+}
+
+const resetScore = () => {
+  statusBarRef.value?.resetScore()
+}
+
+// Provide methods to child components
+provide('statusBarMethods', {
+  updateScore,
+  resetScore
+})
 
 onMounted(() => {
   cleanupListener = window.api.onMaximizedStateChanged((state) => {
@@ -56,7 +73,7 @@ function selectTab(t: Tab): void {
 
 <template>
   <div id="app-root" :class="{ 'fullscreen-content-active': isFullScreenContentActive }">
-    <StatusBar :robot-status="robotStatus" />
+    <StatusBar ref="statusBarRef" :robot-status="robotStatus" :show-remaining-time="current === 'Dashboard'" />
     <TitleBar v-if="!isFullScreen" />
     <div class="app-content-wrapper">
       <main :class="['content', { 'no-padding': isFullScreenContentActive }]">

@@ -13,6 +13,7 @@ export interface RobotAPI {
   selectFile: () => Promise<string>
   startPythonServer: (pythonProjectPath: string) => Promise<{ success: boolean }>
   onPythonServerStatus: (callback: (status: string) => void) => () => void
+  getPythonProjectPath: () => Promise<string | undefined>
   Buffer: typeof Buffer // <--- 新增
   sendRobotCommand: (cmd: string, payload?: unknown) => void
   invokeRobot: (method: string, ...args: unknown[]) => Promise<unknown>
@@ -35,7 +36,9 @@ export interface RobotAPI {
   logWorkerMessage: (message: string) => void // 新增
   getRandomBytes: (size: number) => Buffer // 新增, 用于 WebRTC shim
   readVideoFile: (filePath: string) => Promise<ArrayBuffer> // 新增
-  reload: () => void
+  // --- 新增: 比赛状态控制 ---
+  setMatchStatus: (status: 'waiting' | 'technical_pause' | 'paused' | 'running') => void
+  onMatchStatusChanged: (callback: (status: 'waiting' | 'technical_pause' | 'paused' | 'running') => void) => () => void
   minimize: () => void
   maximize: () => void
   close: () => void

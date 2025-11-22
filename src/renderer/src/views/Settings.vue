@@ -35,6 +35,14 @@
       <!-- 后端服务器设置 -->
       <div class="settings-section">
         <h3 class="section-title">后端服务器</h3>
+        <div class="info-box">
+          <p style="margin: 0 0 8px 0; color: rgba(255, 255, 255, 0.7);">
+            <strong>说明：</strong>请指定 SharkVisionLiteServer 项目的根目录
+          </p>
+          <p style="margin: 0; font-size: 12px; color: rgba(255, 255, 255, 0.5);">
+            推荐路径：<code style="background: rgba(255,255,255,0.1); padding: 2px 6px; border-radius: 3px;">c:\Users\Administrator\SharkVisionLiteServer</code>
+          </p>
+        </div>
         <div class="form-group">
           <label for="python-path">Python 工程路径</label>
           <div class="path-input-group">
@@ -42,7 +50,7 @@
               type="text"
               id="python-path"
               v-model="pythonProjectPath"
-              placeholder="如 e:\\desktop\\WebVision\\RM2025-Radar-Algorithm"
+              placeholder="例如: c:\Users\Administrator\SharkVisionLiteServer"
             />
             <button class="browse-btn" @click="handleBrowsePythonPath">浏览</button>
           </div>
@@ -84,7 +92,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, onMounted } from 'vue'
 import Versions from '../components/Versions.vue'
 import ConfirmationDialog from '../components/ConfirmationDialog.vue'
 
@@ -94,6 +102,19 @@ const isExitDialogVisible = ref(false)
 const isF11Enabled = ref(false)
 const pythonProjectPath = ref('')
 const serverStatus = ref('')
+
+// 组件加载时自动获取保存的Python路径
+onMounted(async () => {
+  try {
+    const savedPath = await window.api.getPythonProjectPath()
+    if (savedPath) {
+      pythonProjectPath.value = savedPath
+      console.log('[Settings] 已加载保存的Python路径:', savedPath)
+    }
+  } catch (error) {
+    console.error('[Settings] 加载Python路径失败:', error)
+  }
+})
 
 const handleBrowsePythonPath = async (): Promise<void> => {
   const path = await window.api.selectDirectory()
@@ -148,7 +169,7 @@ async function handleStartPythonServer() {
       serverStatus.value = '启动失败'
     }
   } catch (e) {
-    serverStatus.value = '启动失败: ' + (e?.message || e)
+    serverStatus.value = '启动失败: ' + (e instanceof Error ? e.message : String(e))
   }
 }
 </script>
@@ -389,6 +410,15 @@ async function handleStartPythonServer() {
   align-items: center;
   gap: 12px;
   margin-top: 8px;
+}
+
+/* 信息框样式 */
+.info-box {
+  padding: 12px 16px;
+  background: rgba(59, 130, 246, 0.1);
+  border: 1px solid rgba(59, 130, 246, 0.2);
+  border-radius: 8px;
+  margin-bottom: 16px;
 }
 
 .server-status {

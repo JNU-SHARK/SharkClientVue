@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, onActivated, onDeactivated } from 'vue'
+import { ref, onMounted, onUnmounted, computed, onActivated, onDeactivated, inject } from 'vue'
 import type Peer from 'simple-peer'
 import SimplePeer from 'simple-peer'
 import HudPanel from '../components/HudPanel.vue'
@@ -8,8 +8,6 @@ import CrosshairSettings, { type CrosshairConfig } from '../components/Crosshair
 import CustomSelect, { type SelectOption } from '../components/CustomSelect.vue'
 
 // ==================== 常量定义 ====================
-const DETECTION_FPS = 5
-const DETECTION_INTERVAL = 1000 / DETECTION_FPS // 200ms
 const DETECTION_API_URL = 'http://127.0.0.1:8000/detect'
 const VIDEO_CONSTRAINTS = {
   width: { ideal: 1280 },
@@ -30,6 +28,12 @@ type TeamType = 'red' | 'blue' | null
 const isSettingsVisible = ref(false)
 const isCrosshairSettingsVisible = ref(false)
 const activeTab = ref<TabType>('video')
+
+// Inject status bar methods from parent
+const statusBarMethods = inject('statusBarMethods', {
+  updateScore: (team: 'red' | 'blue', increment: number) => {},
+  resetScore: () => {}
+})
 
 // 网络配置
 const ipAddress = ref('192.168.1.10')
@@ -54,6 +58,15 @@ const crosshairConfig = ref<CrosshairConfig>({
   dynamicSplit: 5,
   opacity: 0.85
 })
+
+// 检测参数配置
+const detectionConfig = ref({
+  armorConf: 0.25,      // 装甲板置信度阈值
+  carConf: 0.25,        // 车辆置信度阈值
+  iouThreshold: 0.45,   // NMS IoU阈值
+  maxSize: 1280         // 服务器端降采样
+})
+
 // 视频状态
 const videoEl = ref<HTMLVideoElement | null>(null)
 const videoStatus = ref('按 P 键打开菜单，选择视频源后连接')
@@ -89,9 +102,24 @@ const handleBrowseVideoFile = async (): Promise<void> => {
 // ==================== 目标检测相关 ====================
 const detectionEnabled = ref(false)
 const detections = ref<Detection[]>([])
-const videoSize = ref({ width: VIDEO_CONSTRAINTS.width.ideal, height: VIDEO_CONSTRAINTS.height.ideal })
+const videoSize = ref({ width: 0, height: 0 })
 const detectionServerStatus = ref<DetectionServerStatus>('stopped')
-let detectionInterval: number | null = null
+let detectionFrameId: number | null = null
+
+// 性能统计
+const detectionStats = ref({
+  processingTime: 0,      // 单次处理时间 (ms)
+  inferenceTime: 0,       // 服务器推理时间 (ms)
+  currentFPS: 0,          // 当前实际 FPS
+  totalLatency: 0,        // 总延迟 (ms)
+  captureTime: 0,         // 帧捕获时间 (ms)
+  encodeTime: 0,          // JPEG编码时间 (ms)
+  networkTime: 0,         // 网络往返时间 (ms)
+  renderTime: 0,          // 渲染延迟 (ms)
+  lastUpdateTime: 0       // 上次更新时间戳
+})
+let frameCount = 0
+let fpsStartTime = performance.now()
 
 // 监听主进程服务器状态变化
 if (window.api?.onPythonServerStatus) {
@@ -102,9 +130,9 @@ if (window.api?.onPythonServerStatus) {
     } else if (status === 'stopped') {
       detectionServerStatus.value = 'stopped'
       detectionEnabled.value = false
-      if (detectionInterval) {
-        clearInterval(detectionInterval)
-        detectionInterval = null
+      if (detectionFrameId) {
+        cancelAnimationFrame(detectionFrameId)
+        detectionFrameId = null
       }
       detections.value = []
     }
@@ -127,11 +155,27 @@ async function toggleDetection(): Promise<void> {
  */
 function stopDetection(): void {
   detectionEnabled.value = false
-  if (detectionInterval) {
-    clearInterval(detectionInterval)
-    detectionInterval = null
+  if (detectionFrameId) {
+    cancelAnimationFrame(detectionFrameId)
+    detectionFrameId = null
   }
   detections.value = []
+  
+  // 重置性能统计
+  detectionStats.value = {
+    processingTime: 0,
+    inferenceTime: 0,
+    currentFPS: 0,
+    totalLatency: 0,
+    captureTime: 0,
+    encodeTime: 0,
+    networkTime: 0,
+    renderTime: 0,
+    lastUpdateTime: 0
+  }
+  frameCount = 0
+  fpsStartTime = performance.now()
+  
   console.log('[Dashboard] 检测已停止')
 }
 
@@ -161,16 +205,22 @@ async function startDetection(): Promise<void> {
 }
 
 /**
- * 启动检测循环（5 FPS）
+ * 启动检测循环（无帧率限制，最大速度）
  */
 function startDetectionLoop(): void {
-  if (detectionInterval) {
-    clearInterval(detectionInterval)
+  if (detectionFrameId) {
+    cancelAnimationFrame(detectionFrameId)
   }
-  detectionInterval = window.setInterval(() => {
+  
+  const loop = (): void => {
     captureAndDetect()
-  }, DETECTION_INTERVAL)
-  console.log(`[Dashboard] 检测循环已启动 (${DETECTION_FPS} FPS)`)
+    if (detectionEnabled.value) {
+      detectionFrameId = requestAnimationFrame(loop)
+    }
+  }
+  
+  detectionFrameId = requestAnimationFrame(loop)
+  console.log('[Dashboard] 检测循环已启动 (无帧率限制)')
 }
 
 /**
@@ -179,6 +229,8 @@ function startDetectionLoop(): void {
 async function captureAndDetect(): Promise<void> {
   const video = videoEl.value
   if (!video || video.paused || video.ended) return
+
+  const startTime = performance.now()
 
   try {
     // 创建离屏 Canvas 捕获当前帧
@@ -195,16 +247,28 @@ async function captureAndDetect(): Promise<void> {
       return
     }
 
+    const captureStart = performance.now()
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+    const captureEnd = performance.now()
 
     // 转换为 JPEG (质量 0.8)
+    const encodeStart = performance.now()
     const imageData = canvas.toDataURL('image/jpeg', 0.8)
+    const encodeEnd = performance.now()
 
-    // 发送到检测服务器
+    const fetchStartTime = performance.now()
+    
+    // 发送到检测服务器 (使用配置的检测参数)
     const response = await fetch(DETECTION_API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image: imageData })
+      body: JSON.stringify({
+        image: imageData,
+        armor_conf: detectionConfig.value.armorConf,
+        car_conf: detectionConfig.value.carConf,
+        iou_threshold: detectionConfig.value.iouThreshold,
+        max_size: detectionConfig.value.maxSize
+      })
     })
 
     if (!response.ok) {
@@ -212,8 +276,32 @@ async function captureAndDetect(): Promise<void> {
     }
 
     const result = await response.json()
+    const fetchEndTime = performance.now()
+    
     if (result.success && Array.isArray(result.detections)) {
+      const renderStart = performance.now()
       detections.value = result.detections
+      const renderEnd = performance.now()
+      
+      // 更新性能统计
+      const endTime = performance.now()
+      detectionStats.value.captureTime = Math.round(captureEnd - captureStart)
+      detectionStats.value.encodeTime = Math.round(encodeEnd - encodeStart)
+      detectionStats.value.inferenceTime = Math.round((result.inference_time || 0) * 1000)
+      detectionStats.value.networkTime = Math.round(fetchEndTime - fetchStartTime - detectionStats.value.inferenceTime)
+      detectionStats.value.renderTime = Math.round(renderEnd - renderStart)
+      detectionStats.value.processingTime = Math.round(endTime - startTime)
+      detectionStats.value.totalLatency = Math.round(endTime - fetchStartTime)
+      detectionStats.value.lastUpdateTime = Date.now()
+      
+      // 计算 FPS
+      frameCount++
+      const elapsed = (endTime - fpsStartTime) / 1000
+      if (elapsed >= 1.0) {
+        detectionStats.value.currentFPS = Math.round(frameCount / elapsed)
+        frameCount = 0
+        fpsStartTime = endTime
+      }
     }
   } catch (error) {
     // 静默失败，避免日志刷屏
@@ -339,6 +427,15 @@ const detectionStatusClass = computed(() => {
   if (detectionServerStatus.value === 'error') return 'status-error'
   if (detectionEnabled.value) return 'status-active'
   return 'status-warning'
+})
+
+// 延迟颜色类
+const latencyClass = computed(() => {
+  const latency = detectionStats.value.totalLatency
+  if (latency < 100) return 'text-success'  // 绿色：优秀
+  if (latency < 200) return 'text-info'     // 蓝色：良好
+  if (latency < 300) return 'text-warning'  // 黄色：一般
+  return 'text-danger'                       // 红色：较差
 })
 
 // ==================== WebRTC 控制 ====================
@@ -576,6 +673,43 @@ function handleKeyDown(event: KeyboardEvent): void {
     case 'e':
       isCrosshairSettingsVisible.value = !isCrosshairSettingsVisible.value
       break
+    case '1':
+      window.api?.setMatchStatus?.('waiting')
+      break
+    case '2':
+      window.api?.setMatchStatus?.('technical_pause')
+      break
+    case '3':
+      window.api?.setMatchStatus?.('paused')
+      break
+    case '4':
+      window.api?.setMatchStatus?.('running')
+      break
+    case 'q':
+    case 'Q':
+      // 红队得分 +1
+      statusBarMethods.updateScore('red', 1)
+      break
+    case 'a':
+    case 'A':
+      // 红队得分 -1
+      statusBarMethods.updateScore('red', -1)
+      break
+    case 'w':
+    case 'W':
+      // 蓝队得分 +1
+      statusBarMethods.updateScore('blue', 1)
+      break
+    case 's':
+    case 'S':
+      // 蓝队得分 -1
+      statusBarMethods.updateScore('blue', -1)
+      break
+    case 'r':
+    case 'R':
+      // 重置比分
+      statusBarMethods.resetScore()
+      break
   }
 }
 
@@ -583,10 +717,11 @@ function handleKeyDown(event: KeyboardEvent): void {
  * 重新加载应用
  */
 function handleReload(): void {
-  if (window.api?.reload) {
-    console.log('[Dashboard] 重新加载应用...')
-    window.api.reload()
-  }
+  // if (window.api?.reload) {
+  //   console.log('[Dashboard] 重新加载应用...')
+  //   window.api.reload()
+  // }
+  console.log('[Dashboard] 重新加载功能暂未实现')
 }
 
 // ==================== 生命周期 ====================
@@ -749,7 +884,7 @@ onDeactivated(() => {
         </div>
       </div>
 
-      <div class="hint">按 P 键打开设置 | 按 C 键连接 | 按 D 键切换检测 | 按 E 键准星设置</div>
+      <div class="hint">按 P 键打开设置 | 按 C 键连接 | 按 D 键切换检测 | 按 W 键蓝队+1 | 按 Q 键红队+1 | 按 A 键红队-1 | 按 S 键蓝队-1 | 按 R 键重置比分 | 按 1-4 切换比赛状态</div>
     </main>
 
     <HudPanel
@@ -772,6 +907,40 @@ onDeactivated(() => {
           <span>通信:</span> <span class="value status-badge status-active">良好</span>
         </div>
         <div class="status-row"><span>电源:</span> <span class="value">84%</span></div>
+        
+        <!-- 性能统计（仅在检测运行时显示） -->
+        <template v-if="detectionEnabled && detectionStats.currentFPS > 0">
+          <div class="status-divider"></div>
+          <div class="status-row">
+            <span>处理FPS:</span>
+            <span class="value text-success">{{ detectionStats.currentFPS }}</span>
+          </div>
+          <div class="status-row">
+            <span>总延迟:</span>
+            <span class="value" :class="latencyClass">{{ detectionStats.totalLatency }}ms</span>
+          </div>
+          <div class="status-divider"></div>
+          <div class="status-row status-detail">
+            <span>├ 帧捕获:</span>
+            <span class="value">{{ detectionStats.captureTime }}ms</span>
+          </div>
+          <div class="status-row status-detail">
+            <span>├ JPEG编码:</span>
+            <span class="value">{{ detectionStats.encodeTime }}ms</span>
+          </div>
+          <div class="status-row status-detail">
+            <span>├ 网络传输:</span>
+            <span class="value">{{ detectionStats.networkTime }}ms</span>
+          </div>
+          <div class="status-row status-detail">
+            <span>├ AI推理:</span>
+            <span class="value text-info">{{ detectionStats.inferenceTime }}ms</span>
+          </div>
+          <div class="status-row status-detail">
+            <span>└ 结果渲染:</span>
+            <span class="value">{{ detectionStats.renderTime }}ms</span>
+          </div>
+        </template>
       </div>
     </HudPanel>
 
@@ -1055,6 +1224,80 @@ onDeactivated(() => {
                   </svg>
                 </button>
               </div>
+
+              <div class="panel-section">
+                <h4 class="section-title">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+                    <path d="M2 17l10 5 10-5M2 12l10 5 10-5"></path>
+                  </svg>
+                  AI检测参数
+                </h4>
+                
+                <div class="slider-group">
+                  <label class="slider-label">
+                    <span class="label-text">装甲板置信度</span>
+                    <span class="label-value">{{ detectionConfig.armorConf.toFixed(2) }}</span>
+                  </label>
+                  <input 
+                    type="range" 
+                    v-model.number="detectionConfig.armorConf" 
+                    min="0.1" 
+                    max="0.9" 
+                    step="0.05"
+                    class="slider"
+                  />
+                  <div class="slider-hint">值越低检测越灵敏，但可能增加误报</div>
+                </div>
+
+                <div class="slider-group">
+                  <label class="slider-label">
+                    <span class="label-text">车辆置信度</span>
+                    <span class="label-value">{{ detectionConfig.carConf.toFixed(2) }}</span>
+                  </label>
+                  <input 
+                    type="range" 
+                    v-model.number="detectionConfig.carConf" 
+                    min="0.1" 
+                    max="0.9" 
+                    step="0.05"
+                    class="slider"
+                  />
+                  <div class="slider-hint">车辆检测的置信度阈值</div>
+                </div>
+
+                <div class="slider-group">
+                  <label class="slider-label">
+                    <span class="label-text">NMS IoU阈值</span>
+                    <span class="label-value">{{ detectionConfig.iouThreshold.toFixed(2) }}</span>
+                  </label>
+                  <input 
+                    type="range" 
+                    v-model.number="detectionConfig.iouThreshold" 
+                    min="0.3" 
+                    max="0.7" 
+                    step="0.05"
+                    class="slider"
+                  />
+                  <div class="slider-hint">非极大值抑制阈值，控制重叠框过滤</div>
+                </div>
+
+                <div class="slider-group">
+                  <label class="slider-label">
+                    <span class="label-text">最大分辨率</span>
+                    <span class="label-value">{{ detectionConfig.maxSize }}px</span>
+                  </label>
+                  <input 
+                    type="range" 
+                    v-model.number="detectionConfig.maxSize" 
+                    min="640" 
+                    max="1920" 
+                    step="160"
+                    class="slider"
+                  />
+                  <div class="slider-hint">服务器端降采样，降低可提升性能</div>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1278,6 +1521,49 @@ onDeactivated(() => {
 }
 .status-row:last-child {
   border-bottom: none;
+}
+
+.status-row.status-detail {
+  padding: 4px 0;
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.status-row.status-detail span:first-child {
+  color: rgba(255, 255, 255, 0.5);
+  font-family: 'Consolas', 'Monaco', monospace;
+}
+
+.status-row.status-detail .value {
+  font-size: 11px;
+  opacity: 0.9;
+}
+
+.status-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.1);
+  margin: 8px 0;
+}
+
+/* 性能统计文本颜色 */
+.text-success {
+  color: #4ade80;
+  font-weight: 600;
+}
+
+.text-info {
+  color: #60a5fa;
+  font-weight: 600;
+}
+
+.text-warning {
+  color: #fbbf24;
+  font-weight: 600;
+}
+
+.text-danger {
+  color: #f87171;
+  font-weight: 600;
 }
 
 .hp-row {
@@ -1802,6 +2088,89 @@ onDeactivated(() => {
 
 .browse-btn:hover {
   background-color: #2563eb;
+}
+
+/* 滑块组样式 */
+.slider-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.slider-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  color: var(--ev-c-text-2);
+  font-weight: 500;
+}
+
+.label-text {
+  color: #e5e7eb;
+}
+
+.label-value {
+  font-family: 'Courier New', monospace;
+  color: #60a5fa;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.slider {
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #3b82f6, #2563eb);
+  cursor: pointer;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+  transition: all 0.2s;
+}
+
+.slider::-webkit-slider-thumb:hover {
+  transform: scale(1.2);
+  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.2);
+}
+
+.slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #3b82f6, #2563eb);
+  cursor: pointer;
+  border: none;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+  transition: all 0.2s;
+}
+
+.slider::-moz-range-thumb:hover {
+  transform: scale(1.2);
+  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.2);
+}
+
+.slider:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.slider-hint {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.4);
+  font-style: italic;
 }
 
 .browse-btn:active {

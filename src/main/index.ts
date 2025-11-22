@@ -74,6 +74,12 @@ ipcMain.handle('select-file', async () => {
   if (result.canceled || !result.filePaths.length) return ''
   return result.filePaths[0]
 })
+
+// 获取Python项目路径
+ipcMain.handle('get-python-project-path', async () => {
+  const settings = readSettings()
+  return settings.pythonProjectPath as string | undefined
+})
 let pythonProcess: ChildProcess | null = null
 const PYTHON_SERVER_PORT = 8000 // FastAPI 默认端口
 
@@ -87,15 +93,29 @@ function startPythonServer(pythonProjectPath: string): void {
   console.log('[Main] 工作目录存在:', existsSync(pythonProjectPath))
 
   try {
-    const serverPath = join(pythonProjectPath, 'server/test_server.py')
+    // 使用真实的检测服务器（main.py），而非测试服务器
+    const serverPath = join(pythonProjectPath, 'server', 'main.py')
     console.log('[Main] 服务器文件:', serverPath)
     console.log('[Main] 服务器文件存在:', existsSync(serverPath))
 
-    pythonProcess = spawn('python', ['server/test_server.py'], {
+    if (!existsSync(serverPath)) {
+      console.error('[Main] 服务器文件不存在:', serverPath)
+      console.error('[Main] 请确认路径是否指向 SharkVisionLiteServer 项目根目录')
+      return
+    }
+
+    // 使用虚拟环境中的 Python 启动 FastAPI 服务器
+    // Windows: venv\Scripts\python.exe, Linux/Mac: venv/bin/python
+    const pythonExecutable = process.platform === 'win32' 
+      ? join(pythonProjectPath, 'venv', 'Scripts', 'python.exe')
+      : join(pythonProjectPath, 'venv', 'bin', 'python')
+    
+    pythonProcess = spawn(pythonExecutable, ['server/main.py'], {
       cwd: pythonProjectPath,
       stdio: ['ignore', 'pipe', 'pipe'],
-      shell: true,
-      windowsHide: true
+      shell: false,  // 直接调用 Python 可执行文件，不需要 shell
+      windowsHide: true,
+      env: { ...process.env, PYTHONUNBUFFERED: '1' }
     })
 
     pythonProcess.stdout?.on('data', (data) => {
@@ -369,10 +389,20 @@ function createWindow(): void {
   // --- Python 检测服务 IPC ---
   ipcMain.handle('detection:start-server', async () => {
     if (!pythonProcess) {
-      // startPythonServer 现在需要路径参数，若无则传空字符串或从设置读取
-      // startPythonServer(settings.pythonServerPath || '')
-      // 等待服务器启动
-      await new Promise((resolve) => setTimeout(resolve, 3000))
+      // 从设置文件读取Python项目路径
+      const settings = readSettings()
+      const savedPath = settings.pythonProjectPath as string | undefined
+      
+      if (!savedPath) {
+        return { 
+          success: false, 
+          error: '请先在设置中配置 SharkVisionLiteServer 路径' 
+        }
+      }
+      
+      startPythonServer(savedPath)
+      // 等待服务器启动（服务器需要加载模型）
+      await new Promise((resolve) => setTimeout(resolve, 5000))
       return { success: true, port: PYTHON_SERVER_PORT }
     }
     return { success: true, port: PYTHON_SERVER_PORT, message: '服务已在运行' }
@@ -407,10 +437,12 @@ function createWindow(): void {
     mainWindow?.close()
   })
 
-  // --- 新增: 响应重载请求 ---
-  ipcMain.on('reload-window', () => {
+  // --- 新增: 比赛状态控制 ---
+  ipcMain.on('set-match-status', (_event, status: 'waiting' | 'technical_pause' | 'paused' | 'running') => {
+    console.log('[Main] 收到比赛状态切换请求:', status)
+    // 广播状态给所有窗口
     if (mainWindow) {
-      mainWindow.webContents.reload()
+      mainWindow.webContents.send('match-status-changed', status)
     }
   })
   // --- 结束 ---

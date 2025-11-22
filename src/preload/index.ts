@@ -18,6 +18,10 @@ const api: RobotAPI = {
       ipcRenderer.removeListener('python-server-status', listener)
     }
   },
+  
+  // 获取Python项目路径
+  getPythonProjectPath: () => ipcRenderer.invoke('get-python-project-path'),
+  
   // --- 新增: 暴露 Buffer 给渲染器 ---
   Buffer,
 
@@ -78,8 +82,16 @@ const api: RobotAPI = {
     return crypto.randomBytes(size)
   },
 
-  // --- 新增: 重载方法 ---
-  reload: () => ipcRenderer.send('reload-window'),
+  // --- 新增: 比赛状态控制 ---
+  setMatchStatus: (status: 'waiting' | 'technical_pause' | 'paused' | 'running') =>
+    ipcRenderer.send('set-match-status', status),
+  onMatchStatusChanged: (callback: (status: 'waiting' | 'technical_pause' | 'paused' | 'running') => void) => {
+    const listener = (_event: IpcRendererEvent, status: string): void => callback(status as any)
+    ipcRenderer.on('match-status-changed', listener)
+    return () => {
+      ipcRenderer.removeListener('match-status-changed', listener)
+    }
+  },
 
   // --- 窗口控制方法 ---
   minimize: () => ipcRenderer.send('window-minimize'),
