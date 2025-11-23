@@ -83,85 +83,136 @@ ipcMain.handle('get-python-project-path', async () => {
 let pythonProcess: ChildProcess | null = null
 const PYTHON_SERVER_PORT = 8000 // FastAPI 默认端口
 
-function startPythonServer(pythonProjectPath: string): void {
-  if (!pythonProjectPath || typeof pythonProjectPath !== 'string') {
-    console.error('[Main] Python 项目路径无效')
-    return
-  }
-  console.log('[Main] 启动 Python 检测服务器 (FastAPI)...')
-  console.log('[Main] Python 项目路径:', pythonProjectPath)
-  console.log('[Main] 工作目录存在:', existsSync(pythonProjectPath))
-
-  try {
-    // 使用真实的检测服务器（main.py），而非测试服务器
-    const serverPath = join(pythonProjectPath, 'server', 'main.py')
-    console.log('[Main] 服务器文件:', serverPath)
-    console.log('[Main] 服务器文件存在:', existsSync(serverPath))
-
-    if (!existsSync(serverPath)) {
-      console.error('[Main] 服务器文件不存在:', serverPath)
-      console.error('[Main] 请确认路径是否指向 SharkVisionLiteServer 项目根目录')
+function startPythonServer(pythonProjectPath: string): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    if (!pythonProjectPath || typeof pythonProjectPath !== 'string') {
+      console.error('[Main] Python 项目路径无效')
+      resolve(false)
       return
     }
+    console.log('[Main] 启动 Python 检测服务器 (FastAPI)...')
+    console.log('[Main] Python 项目路径:', pythonProjectPath)
+    console.log('[Main] 工作目录存在:', existsSync(pythonProjectPath))
 
-    // 使用虚拟环境中的 Python 启动 FastAPI 服务器
-    // Windows: .venv\Scripts\python.exe, Linux/Mac: .venv/bin/python
-    const pythonExecutable = process.platform === 'win32' 
-      ? join(pythonProjectPath, '.venv', 'Scripts', 'python.exe')
-      : join(pythonProjectPath, '.venv', 'bin', 'python')
-    
-    pythonProcess = spawn(pythonExecutable, ['server/main.py'], {
-      cwd: pythonProjectPath,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      shell: false,  // 直接调用 Python 可执行文件，不需要 shell
-      windowsHide: true,
-      env: { ...process.env, PYTHONUNBUFFERED: '1' }
-    })
+    try {
+      // 使用真实的检测服务器（main.py），而非测试服务器
+      const serverPath = join(pythonProjectPath, 'server', 'main.py')
+      console.log('[Main] 服务器文件:', serverPath)
+      console.log('[Main] 服务器文件存在:', existsSync(serverPath))
 
-    pythonProcess.stdout?.on('data', (data) => {
-      const msg = data.toString().trim()
-      console.log('[Python Server]', msg)
-    })
-    pythonProcess.stderr?.on('data', (data) => {
-      const msg = data.toString().trim()
-      console.error('[Python Server Error]', msg)
-    })
-    pythonProcess.on('error', (error) => {
-      console.error('[Main] Python 进程启动失败:', error.message)
-    })
-    pythonProcess.on('close', (code) => {
-      console.log(`[Main] Python 服务器进程退出，代码: ${code}`)
-      pythonProcess = null
-    })
-    if (pythonProcess.pid) {
-      console.log('[Main] Python 服务器启动成功，PID:', pythonProcess.pid)
-    } else {
-      console.log('[Main] Python 服务器已启动（PID 未知）')
+      if (!existsSync(serverPath)) {
+        console.error('[Main] 服务器文件不存在:', serverPath)
+        console.error('[Main] 请确认路径是否指向 SharkVisionLiteServer 项目根目录')
+        resolve(false)
+        return
+      }
+
+      // 使用虚拟环境中的 Python 启动 FastAPI 服务器
+      // Windows: .venv\Scripts\python.exe, Linux/Mac: .venv/bin/python
+      const pythonExecutable = process.platform === 'win32' 
+        ? join(pythonProjectPath, '.venv', 'Scripts', 'python.exe')
+        : join(pythonProjectPath, '.venv', 'bin', 'python')
+      
+      pythonProcess = spawn(pythonExecutable, ['server/main.py'], {
+        cwd: pythonProjectPath,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        shell: false,  // 直接调用 Python 可执行文件，不需要 shell
+        windowsHide: true,
+        env: { ...process.env, PYTHONUNBUFFERED: '1' }
+      })
+
+      let serverReady = false
+      let startupTimeout: NodeJS.Timeout
+
+      // 设置启动超时（30秒）
+      startupTimeout = setTimeout(() => {
+        if (!serverReady) {
+          console.error('[Main] Python 服务器启动超时')
+          stopPythonServer()
+          resolve(false)
+        }
+      }, 30000)
+
+      pythonProcess.stdout?.on('data', (data) => {
+        const msg = data.toString().trim()
+        console.log('[Python Server]', msg)
+        
+        // 检测服务器就绪消息
+        if (msg.includes('Uvicorn running on http://127.0.0.1:8000') || 
+            msg.includes('Application startup complete') ||
+            msg.includes('INFO:     Application startup complete')) {
+          console.log('[Main] Python 服务器已完全启动并开始监听')
+          serverReady = true
+          clearTimeout(startupTimeout)
+          resolve(true)
+        }
+      })
+      
+      pythonProcess.stderr?.on('data', (data) => {
+        const msg = data.toString().trim()
+        console.error('[Python Server Error]', msg)
+        
+        // 也检查stderr中的启动消息（某些情况下uvicorn可能输出到stderr）
+        if (msg.includes('Uvicorn running on http://127.0.0.1:8000') || 
+            msg.includes('Application startup complete')) {
+          console.log('[Main] Python 服务器已完全启动并开始监听 (stderr)')
+          serverReady = true
+          clearTimeout(startupTimeout)
+          resolve(true)
+        }
+      })
+      
+      pythonProcess.on('error', (error) => {
+        console.error('[Main] Python 进程启动失败:', error.message)
+        clearTimeout(startupTimeout)
+        resolve(false)
+      })
+      
+      pythonProcess.on('close', (code) => {
+        console.log(`[Main] Python 服务器进程退出，代码: ${code}`)
+        pythonProcess = null
+        if (!serverReady) {
+          clearTimeout(startupTimeout)
+          resolve(false)
+        }
+      })
+      
+      if (pythonProcess.pid) {
+        console.log('[Main] Python 服务器启动成功，PID:', pythonProcess.pid)
+      } else {
+        console.log('[Main] Python 服务器已启动（PID 未知）')
+      }
+      
+      // 保存路径到设置文件
+      const settings = readSettings()
+      settings.pythonProjectPath = pythonProjectPath
+      writeSettings(settings)
+    } catch (error: unknown) {
+      const errorMessage = error instanceof Error ? error.message : String(error)
+      console.error('[Main] 启动 Python 服务器失败:', errorMessage)
+      resolve(false)
     }
-    // 保存路径到设置文件
-    const settings = readSettings()
-    settings.pythonProjectPath = pythonProjectPath
-    writeSettings(settings)
-  } catch (error: unknown) {
-    const errorMessage = error instanceof Error ? error.message : String(error)
-    console.error('[Main] 启动 Python 服务器失败:', errorMessage)
-  }
+  })
 }
 // --- 新增: 通过 IPC 启动服务器 ---
 ipcMain.handle('start-python-server', async (_event, pythonProjectPath: string) => {
   stopPythonServer()
-  startPythonServer(pythonProjectPath)
-
-  // 广播服务器状态给所有窗口（仅在窗口未销毁时）
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    try {
-      mainWindow.webContents.send('python-server-status', 'running')
-    } catch {
-      console.warn('[Main] 无法发送服务器状态（窗口可能已销毁）')
+  
+  // 启动服务器并等待其完全就绪
+  const success = await startPythonServer(pythonProjectPath)
+  
+  if (success) {
+    // 广播服务器状态给所有窗口（仅在窗口未销毁时）
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      try {
+        mainWindow.webContents.send('python-server-status', 'running')
+      } catch {
+        console.warn('[Main] 无法发送服务器状态（窗口可能已销毁）')
+      }
     }
   }
 
-  return { success: true }
+  return { success }
 })
 
 function stopPythonServer(): void {
