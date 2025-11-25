@@ -107,23 +107,25 @@ DetectionOverlay.vue: 绘制边界框和标签
 #### POST /detect
 
 **请求**:
+
 ```json
 {
   "image": "data:image/jpeg;base64,...",
-  "armor_conf": 0.25,      // 可选: 装甲板置信度
-  "car_conf": 0.25,        // 可选: 车辆置信度
-  "iou_threshold": 0.45,   // 可选: NMS IoU 阈值
-  "max_size": 1280         // 可选: 输入图像最大尺寸
+  "armor_conf": 0.25, // 可选: 装甲板置信度
+  "car_conf": 0.25, // 可选: 车辆置信度
+  "iou_threshold": 0.45, // 可选: NMS IoU 阈值
+  "max_size": 1280 // 可选: 输入图像最大尺寸
 }
 ```
 
 **响应**:
+
 ```json
 {
   "success": true,
   "detections": [
     {
-      "bbox": [100, 200, 300, 400],  // 原始图像坐标
+      "bbox": [100, 200, 300, 400], // 原始图像坐标
       "class_id": 2,
       "class_name": "B3",
       "confidence": 0.85,
@@ -133,7 +135,7 @@ DetectionOverlay.vue: 绘制边界框和标签
   "armor_count": 2,
   "car_count": 1,
   "total_count": 3,
-  "inference_time": 0.030,
+  "inference_time": 0.03,
   "timestamp": 1700000000.0
 }
 ```
@@ -145,9 +147,9 @@ DetectionOverlay.vue: 绘制边界框和标签
 编辑 `src/main/index.ts`:
 
 ```typescript
-const PYTHON_SERVER_PORT = 8000  // FastAPI 端口
-const DETECTION_FPS = 5          // 检测帧率（在 Dashboard.vue）
-const DETECTION_INTERVAL = 200   // 检测间隔（毫秒）
+const PYTHON_SERVER_PORT = 8000 // FastAPI 端口
+const DETECTION_FPS = 5 // 检测帧率（在 Dashboard.vue）
+const DETECTION_INTERVAL = 200 // 检测间隔（毫秒）
 ```
 
 ### 服务器配置
@@ -172,6 +174,7 @@ $env:MAX_INPUT_SIZE="1280"     # 默认值，平衡速度和精度
 **症状**: 点击"启动服务器"后状态显示"启动失败"
 
 **解决方案**:
+
 1. 检查路径是否正确指向 SharkVisionLiteServer 根目录
 2. 确认 `server/main.py` 文件存在
 3. 查看 VS Code 开发者工具控制台 (Ctrl+Shift+I) 的错误信息
@@ -186,6 +189,7 @@ $env:MAX_INPUT_SIZE="1280"     # 默认值，平衡速度和精度
 **症状**: 按 D 键后没有检测框显示
 
 **解决方案**:
+
 1. 检查服务器状态：访问 http://127.0.0.1:8000/health
 2. 查看浏览器控制台 (F12) 的网络错误
 3. 确认视频流已连接（按 C 键连接摄像头）
@@ -199,14 +203,15 @@ $env:MAX_INPUT_SIZE="1280"     # 默认值，平衡速度和精度
 **症状**: 帧率低于 30 FPS
 
 **解决方案**:
+
 1. 检查硬件加速：访问 http://127.0.0.1:8000/hardware
 2. 安装 CUDA 或 TensorRT（NVIDIA GPU）
 3. 降低输入分辨率：
    ```typescript
    // Dashboard.vue
    const VIDEO_CONSTRAINTS = {
-     width: { ideal: 640 },   // 从 1280 降低
-     height: { ideal: 480 }   // 从 720 降低
+     width: { ideal: 640 }, // 从 1280 降低
+     height: { ideal: 480 } // 从 720 降低
    }
    ```
 
@@ -215,6 +220,7 @@ $env:MAX_INPUT_SIZE="1280"     # 默认值，平衡速度和精度
 **症状**: 每次重启需要重新输入路径
 
 **解决方案**:
+
 - 路径会自动保存到 `%APPDATA%\shark_client_vue\settings.json`
 - 如果未保存，检查文件权限
 - 手动创建设置文件：
@@ -229,15 +235,16 @@ $env:MAX_INPUT_SIZE="1280"     # 默认值，平衡速度和精度
 ### 客户端优化
 
 1. **降低检测帧率**（节省带宽）：
+
    ```typescript
    // Dashboard.vue
-   const DETECTION_FPS = 3  // 从 5 降低到 3
+   const DETECTION_FPS = 3 // 从 5 降低到 3
    ```
 
 2. **JPEG 质量调整**：
    ```typescript
    // Dashboard.vue - captureAndDetect()
-   const imageData = canvas.toDataURL('image/jpeg', 0.6)  // 从 0.8 降低
+   const imageData = canvas.toDataURL('image/jpeg', 0.6) // 从 0.8 降低
    ```
 
 ### 服务器优化
@@ -248,6 +255,7 @@ $env:MAX_INPUT_SIZE="1280"     # 默认值，平衡速度和精度
    - 速度提升：15-20ms/帧 vs 30ms/帧 (CUDA)
 
 2. **降采样优化**：
+
    ```python
    # 默认配置（已在 main.py 中）
    MAX_INPUT_SIZE = 1280  # 1920x1080 → 1280x720
@@ -265,11 +273,10 @@ $env:MAX_INPUT_SIZE="1280"     # 默认值，平衡速度和精度
 
 ## 📚 相关文档
 
-- **SharkVisionLiteServer**: 
+- **SharkVisionLiteServer**:
   - [README](../../SharkVisionLiteServer/README.md)
   - [快速入门](../../SharkVisionLiteServer/Docs/QUICKSTART.md)
   - [CUDA 安装](../../SharkVisionLiteServer/Docs/CUDA_INSTALLATION_GUIDE.md)
-  
 - **SharkClientVue**:
   - [项目结构](./PROJECT_STRUCTURE.md)
   - [检测集成](./DETECTION_INTEGRATION.md)
@@ -285,6 +292,7 @@ $env:MAX_INPUT_SIZE="1280"     # 默认值，平衡速度和精度
 ## 📞 支持
 
 如遇到问题，请：
+
 1. 查看开发者控制台日志 (Ctrl+Shift+I)
 2. 检查服务器日志输出
 3. 访问 http://127.0.0.1:8000/docs 查看 API 文档

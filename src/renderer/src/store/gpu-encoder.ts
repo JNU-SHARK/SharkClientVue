@@ -9,9 +9,9 @@ let lastHeight = 0
 
 // 默认编码配置
 export const DEFAULT_ENCODE_CONFIG = {
-  quality: 0.6,        // JPEG质量 (0.1-1.0)，降低到0.6以提升性能
-  maxSize: 960,        // 最大编码尺寸，超过则下采样
-  enableDownsample: true  // 是否启用下采样
+  quality: 0.6, // JPEG质量 (0.1-1.0)，降低到0.6以提升性能
+  maxSize: 960, // 最大编码尺寸，超过则下采样
+  enableDownsample: true // 是否启用下采样
 }
 
 /**
@@ -19,9 +19,9 @@ export const DEFAULT_ENCODE_CONFIG = {
  * OffscreenCanvas.convertToBlob 在支持的浏览器中会使用GPU加速
  */
 export function isWebCodecsSupported(): boolean {
-  return typeof window !== 'undefined' &&
-         'OffscreenCanvas' in window &&
-         'createImageBitmap' in window
+  return (
+    typeof window !== 'undefined' && 'OffscreenCanvas' in window && 'createImageBitmap' in window
+  )
 }
 
 /**
@@ -29,16 +29,16 @@ export function isWebCodecsSupported(): boolean {
  */
 export async function isJpegEncodingSupported(): Promise<boolean> {
   if (!isWebCodecsSupported()) return false
-  
+
   try {
     // 测试OffscreenCanvas.convertToBlob是否可用
     const testCanvas = new OffscreenCanvas(16, 16)
     const testCtx = testCanvas.getContext('2d')
     if (!testCtx) return false
-    
+
     testCtx.fillStyle = '#000'
     testCtx.fillRect(0, 0, 16, 16)
-    
+
     const blob = await testCanvas.convertToBlob({ type: 'image/jpeg', quality: 0.5 })
     return blob.size > 0
   } catch {
@@ -53,8 +53,8 @@ function ensureOffscreenCanvas(width: number, height: number): void {
   if (!offscreenCanvas || lastWidth !== width || lastHeight !== height) {
     offscreenCanvas = new OffscreenCanvas(width, height)
     offscreenCtx = offscreenCanvas.getContext('2d', {
-      alpha: false,           // 不需要透明通道，提升性能
-      desynchronized: true,   // 允许异步渲染，减少延迟
+      alpha: false, // 不需要透明通道，提升性能
+      desynchronized: true, // 允许异步渲染，减少延迟
       willReadFrequently: false
     })
     lastWidth = width
@@ -66,14 +66,14 @@ function ensureOffscreenCanvas(width: number, height: number): void {
  * 计算下采样后的尺寸
  */
 function calculateDownsampledSize(
-  width: number, 
-  height: number, 
+  width: number,
+  height: number,
   maxSize: number
 ): { width: number; height: number; scale: number } {
   if (width <= maxSize && height <= maxSize) {
     return { width, height, scale: 1 }
   }
-  
+
   const scale = Math.min(maxSize / width, maxSize / height)
   return {
     width: Math.round(width * scale),
@@ -93,14 +93,14 @@ async function gpuEncodeToJpeg(
   targetHeight: number
 ): Promise<Blob> {
   ensureOffscreenCanvas(targetWidth, targetHeight)
-  
+
   if (!offscreenCtx || !offscreenCanvas) {
     throw new Error('OffscreenCanvas初始化失败')
   }
-  
+
   // 使用GPU加速的drawImage进行缩放和绘制
   offscreenCtx.drawImage(source, 0, 0, targetWidth, targetHeight)
-  
+
   // convertToBlob在现代浏览器中使用GPU加速
   return offscreenCanvas.convertToBlob({
     type: 'image/jpeg',
@@ -136,17 +136,17 @@ export async function smartEncodeCanvasToJpeg(
 ): Promise<Blob> {
   const sourceWidth = canvas.width
   const sourceHeight = canvas.height
-  
+
   // 计算目标尺寸
   let targetWidth = sourceWidth
   let targetHeight = sourceHeight
-  
+
   if (enableDownsample && maxSize > 0) {
     const sized = calculateDownsampledSize(sourceWidth, sourceHeight, maxSize)
     targetWidth = sized.width
     targetHeight = sized.height
   }
-  
+
   try {
     // 优先使用GPU加速的OffscreenCanvas
     if (isWebCodecsSupported()) {
@@ -154,18 +154,18 @@ export async function smartEncodeCanvasToJpeg(
       const imageBitmap = await createImageBitmap(canvas, {
         resizeWidth: targetWidth,
         resizeHeight: targetHeight,
-        resizeQuality: 'low'  // 'low' 更快，'medium'/'high' 更好质量
+        resizeQuality: 'low' // 'low' 更快，'medium'/'high' 更好质量
       })
-      
+
       const blob = await gpuEncodeToJpeg(imageBitmap, quality, targetWidth, targetHeight)
-      imageBitmap.close()  // 释放GPU资源
-      
+      imageBitmap.close() // 释放GPU资源
+
       return blob
     }
   } catch (error) {
     console.warn('[GPU编码] 失败，回退到CPU:', error)
   }
-  
+
   // CPU回退
   if (targetWidth !== sourceWidth || targetHeight !== sourceHeight) {
     // 需要缩放，创建临时canvas
@@ -178,7 +178,7 @@ export async function smartEncodeCanvasToJpeg(
       return cpuEncodeToJpeg(tempCanvas, quality)
     }
   }
-  
+
   return cpuEncodeToJpeg(canvas, quality)
 }
 
@@ -202,7 +202,7 @@ export async function highQualityEncodeCanvasToJpeg(canvas: HTMLCanvasElement): 
  * 性能测试函数 - 比较GPU和CPU编码性能
  */
 export async function benchmarkEncoding(
-  canvas: HTMLCanvasElement, 
+  canvas: HTMLCanvasElement,
   iterations: number = 10
 ): Promise<{
   gpuTime: number
@@ -224,10 +224,10 @@ export async function benchmarkEncoding(
   if (isWebCodecsSupported()) {
     results.gpuSupported = true
     console.log('[性能测试] 测试GPU编码 (OffscreenCanvas + 下采样)...')
-    
+
     // 预热
     await smartEncodeCanvasToJpeg(canvas, 0.6, 960, true)
-    
+
     const gpuStart = performance.now()
     for (let i = 0; i < iterations; i++) {
       await smartEncodeCanvasToJpeg(canvas, 0.6, 960, true)
@@ -242,10 +242,10 @@ export async function benchmarkEncoding(
 
   // CPU编码测试 (原始尺寸)
   console.log('[性能测试] 测试CPU编码 (原始尺寸)...')
-  
+
   // 预热
   await cpuEncodeToJpeg(canvas, 0.8)
-  
+
   const cpuStart = performance.now()
   for (let i = 0; i < iterations; i++) {
     await cpuEncodeToJpeg(canvas, 0.8)

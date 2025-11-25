@@ -6,6 +6,7 @@ import splash from '/resources/splash.html?asset'
 import { readFileSync, writeFileSync, existsSync } from 'fs'
 import yaml from 'js-yaml'
 import { spawn, spawnSync, ChildProcess } from 'child_process'
+import { initShmBridge, cleanupShmBridge, initPipeServerIpc, stopPipeServer } from './shm-bridge'
 
 // --- 必须在 app.ready 之前注册自定义协议 ---
 protocol.registerSchemesAsPrivileged([
@@ -84,7 +85,7 @@ let pythonProcess: ChildProcess | null = null
 const PYTHON_SERVER_PORT = 8000 // FastAPI 默认端口
 
 function startPythonServer(pythonProjectPath: string): Promise<boolean> {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     if (!pythonProjectPath || typeof pythonProjectPath !== 'string') {
       console.error('[Main] Invalid Python project path')
       resolve(false)
@@ -109,14 +110,15 @@ function startPythonServer(pythonProjectPath: string): Promise<boolean> {
 
       // 使用虚拟环境中的 Python 启动 FastAPI 服务器
       // Windows: .venv\Scripts\python.exe, Linux/Mac: .venv/bin/python
-      const pythonExecutable = process.platform === 'win32' 
-        ? join(pythonProjectPath, '.venv', 'Scripts', 'python.exe')
-        : join(pythonProjectPath, '.venv', 'bin', 'python')
-      
+      const pythonExecutable =
+        process.platform === 'win32'
+          ? join(pythonProjectPath, '.venv', 'Scripts', 'python.exe')
+          : join(pythonProjectPath, '.venv', 'bin', 'python')
+
       pythonProcess = spawn(pythonExecutable, ['server/main.py'], {
         cwd: pythonProjectPath,
         stdio: ['ignore', 'pipe', 'pipe'],
-        shell: false,  // 直接调用 Python 可执行文件，不需要 shell
+        shell: false, // 直接调用 Python 可执行文件，不需要 shell
         windowsHide: true,
         env: { ...process.env, PYTHONUNBUFFERED: '1' }
       })
@@ -136,38 +138,42 @@ function startPythonServer(pythonProjectPath: string): Promise<boolean> {
       pythonProcess.stdout?.on('data', (data) => {
         const msg = data.toString().trim()
         console.log('[Python Server]', msg)
-        
+
         // Detect server ready message
-        if (msg.includes('Uvicorn running on http://127.0.0.1:8000') || 
-            msg.includes('Application startup complete') ||
-            msg.includes('INFO:     Application startup complete')) {
+        if (
+          msg.includes('Uvicorn running on http://127.0.0.1:8000') ||
+          msg.includes('Application startup complete') ||
+          msg.includes('INFO:     Application startup complete')
+        ) {
           console.log('[Main] Python server fully started and listening')
           serverReady = true
           clearTimeout(startupTimeout)
           resolve(true)
         }
       })
-      
+
       pythonProcess.stderr?.on('data', (data) => {
         const msg = data.toString().trim()
         console.error('[Python Server Error]', msg)
-        
+
         // Also check stderr for startup messages (uvicorn may output to stderr)
-        if (msg.includes('Uvicorn running on http://127.0.0.1:8000') || 
-            msg.includes('Application startup complete')) {
+        if (
+          msg.includes('Uvicorn running on http://127.0.0.1:8000') ||
+          msg.includes('Application startup complete')
+        ) {
           console.log('[Main] Python server fully started and listening (stderr)')
           serverReady = true
           clearTimeout(startupTimeout)
           resolve(true)
         }
       })
-      
+
       pythonProcess.on('error', (error) => {
         console.error('[Main] Python process failed to start:', error.message)
         clearTimeout(startupTimeout)
         resolve(false)
       })
-      
+
       pythonProcess.on('close', (code) => {
         console.log(`[Main] Python server process exited, code: ${code}`)
         pythonProcess = null
@@ -176,13 +182,13 @@ function startPythonServer(pythonProjectPath: string): Promise<boolean> {
           resolve(false)
         }
       })
-      
+
       if (pythonProcess.pid) {
         console.log('[Main] Python server started successfully, PID:', pythonProcess.pid)
       } else {
         console.log('[Main] Python server started (PID unknown)')
       }
-      
+
       // Save path to settings file
       const settings = readSettings()
       settings.pythonProjectPath = pythonProjectPath
@@ -197,10 +203,10 @@ function startPythonServer(pythonProjectPath: string): Promise<boolean> {
 // --- IPC handler to start server ---
 ipcMain.handle('start-python-server', async (_event, pythonProjectPath: string) => {
   stopPythonServer()
-  
+
   // Start server and wait for it to be fully ready
   const success = await startPythonServer(pythonProjectPath)
-  
+
   if (success) {
     // Broadcast server status to all windows (only if window is not destroyed)
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -443,14 +449,14 @@ function createWindow(): void {
       // 从设置文件读取Python项目路径
       const settings = readSettings()
       const savedPath = settings.pythonProjectPath as string | undefined
-      
+
       if (!savedPath) {
-        return { 
-          success: false, 
-          error: '请先在设置中配置 SharkVisionLiteServer 路径' 
+        return {
+          success: false,
+          error: '请先在设置中配置 SharkVisionLiteServer 路径'
         }
       }
-      
+
       startPythonServer(savedPath)
       // 等待服务器启动（服务器需要加载模型）
       await new Promise((resolve) => setTimeout(resolve, 5000))
@@ -489,13 +495,16 @@ function createWindow(): void {
   })
 
   // --- 新增: 比赛状态控制 ---
-  ipcMain.on('set-match-status', (_event, status: 'waiting' | 'technical_pause' | 'paused' | 'running') => {
-    console.log('[Main] 收到比赛状态切换请求:', status)
-    // 广播状态给所有窗口
-    if (mainWindow) {
-      mainWindow.webContents.send('match-status-changed', status)
+  ipcMain.on(
+    'set-match-status',
+    (_event, status: 'waiting' | 'technical_pause' | 'paused' | 'running') => {
+      console.log('[Main] 收到比赛状态切换请求:', status)
+      // 广播状态给所有窗口
+      if (mainWindow) {
+        mainWindow.webContents.send('match-status-changed', status)
+      }
     }
-  })
+  )
   // --- 结束 ---
 
   // Clean up Python service when window closes
@@ -570,6 +579,12 @@ app.whenReady().then(() => {
   createSplashWindow()
   createWindow()
 
+  // --- 初始化共享内存/Named Pipe 桥接 ---
+  if (mainWindow) {
+    initShmBridge(mainWindow)
+    initPipeServerIpc(mainWindow) // 初始化 Pipe 服务器管理 IPC
+  }
+
   // --- 启动 Python 检测服务器（已改为手动启动） ---
 
   // --- Register global F11 shortcut (always registered, but controlled by state) ---
@@ -597,6 +612,7 @@ app.whenReady().then(() => {
 // explicitly with Cmd + Q.
 app.on('window-all-closed', () => {
   stopPythonServer() // 停止 Python 服务
+  stopPipeServer() // 停止 Pipe 服务器
   if (process.platform !== 'darwin') {
     app.quit()
   }
@@ -606,11 +622,14 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   console.log('[Main] App preparing to quit, cleaning up resources...')
   stopPythonServer()
+  stopPipeServer()
 })
 
 app.on('will-quit', () => {
   console.log('[Main] App about to quit, unregistering shortcuts...')
   stopPythonServer() // Ensure cleanup again
+  stopPipeServer() // 停止 Pipe 服务器
+  cleanupShmBridge() // 清理共享内存桥接
   globalShortcut.unregisterAll()
 })
 

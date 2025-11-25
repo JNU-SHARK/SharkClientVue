@@ -48,32 +48,19 @@ function getColor(det: Detection): string {
   return CLASS_COLORS[className] || CLASS_COLORS['default']
 }
 
-// 更新 Canvas 分辨率以匹配显示尺寸
+// 更新 Canvas 分辨率以匹配显示尺寸并考虑 DPR
 function updateCanvasSize() {
   const canvas = canvasRef.value
   if (!canvas) return
 
-  // 获取 Canvas 的显示尺寸（CSS 尺寸）
   const rect = canvas.getBoundingClientRect()
-  const displayWidth = rect.width
-  const displayHeight = rect.height
-
-  // 获取设备像素比，确保高 DPI 屏幕清晰
   const dpr = window.devicePixelRatio || 1
-
-  // 设置 Canvas 的实际像素尺寸
-  canvas.width = displayWidth * dpr
-  canvas.height = displayHeight * dpr
-
-  // 缩放绘图上下文以匹配设备像素比
-  const ctx = canvas.getContext('2d')
-  if (ctx) {
-    ctx.scale(dpr, dpr)
+  
+  // 设置 canvas 的实际像素，乘以 DPR
+  if (canvas.width !== rect.width * dpr || canvas.height !== rect.height * dpr) {
+    canvas.width = rect.width * dpr
+    canvas.height = rect.height * dpr
   }
-
-  console.log(
-    `[DetectionOverlay] Canvas 尺寸更新: ${canvas.width}x${canvas.height} (显示: ${displayWidth}x${displayHeight}, DPR: ${dpr})`
-  )
 }
 
 function drawDetections() {
@@ -83,110 +70,84 @@ function drawDetections() {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
 
-  // 获取 Canvas 显示尺寸和实际尺寸
-  const rect = canvas.getBoundingClientRect()
-  const displayWidth = rect.width
-  const displayHeight = rect.height
-
+  const { width: canvasWidth, height: canvasHeight } = canvas
+  const dpr = window.devicePixelRatio || 1
+  
   // 清空画布
-  ctx.clearRect(0, 0, displayWidth, displayHeight)
+  ctx.clearRect(0, 0, canvasWidth, canvasHeight)
 
   if (!props.enabled || props.detections.length === 0) return
 
-  // 计算缩放比例：从视频分辨率到显示尺寸
+  // 计算缩放比例时，要用 CSS 显示尺寸 (canvasWidth / dpr)
+  const displayWidth = canvasWidth / dpr
+  const displayHeight = canvasHeight / dpr
+  
   const scaleX = displayWidth / props.videoWidth
   const scaleY = displayHeight / props.videoHeight
 
   // 绘制每个检测框
   props.detections.forEach((det) => {
-    // 将检测框坐标从视频分辨率缩放到显示尺寸
+    // 1. 将坐标从视频原始尺寸缩放到 Canvas 的 CSS 显示尺寸
     const [x1_orig, y1_orig, x2_orig, y2_orig] = det.bbox
-    const x1 = x1_orig * scaleX
-    const y1 = y1_orig * scaleY
-    const x2 = x2_orig * scaleX
-    const y2 = y2_orig * scaleY
+    let x1 = x1_orig * scaleX
+    let y1 = y1_orig * scaleY
+    let x2 = x2_orig * scaleX
+    let y2 = y2_orig * scaleY
+
+    // 2. 将 CSS 尺寸坐标乘以 DPR，得到在 Canvas 上的实际绘制坐标
+    x1 *= dpr
+    y1 *= dpr
+    x2 *= dpr
+    y2 *= dpr
 
     const color = getColor(det)
     const boxWidth = x2 - x1
     const boxHeight = y2 - y1
 
-    // 启用阴影效果
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.5)'
-    ctx.shadowBlur = 4
-    ctx.shadowOffsetX = 2
-    ctx.shadowOffsetY = 2
+    ctx.save()
 
+    // 所有绘制参数（线宽，字体大小等）都要乘以 DPR
+    const lineWidth = 2 * dpr
+    const cornerLen = Math.min(15 * dpr, boxWidth / 4, boxHeight / 4)
+    
     // 绘制边界框
     ctx.strokeStyle = color
-    ctx.lineWidth = 3
+    ctx.lineWidth = lineWidth
     ctx.strokeRect(x1, y1, boxWidth, boxHeight)
-
-    // 绘制四角标记（增强视觉效果）
-    const cornerLen = Math.min(20, boxWidth / 4, boxHeight / 4)
-    ctx.lineWidth = 4
-    // 左上角
+    
+    // 绘制四角
+    ctx.lineWidth = lineWidth + 1 * dpr
     ctx.beginPath()
     ctx.moveTo(x1, y1 + cornerLen)
     ctx.lineTo(x1, y1)
     ctx.lineTo(x1 + cornerLen, y1)
-    ctx.stroke()
-    // 右上角
-    ctx.beginPath()
     ctx.moveTo(x2 - cornerLen, y1)
     ctx.lineTo(x2, y1)
     ctx.lineTo(x2, y1 + cornerLen)
-    ctx.stroke()
-    // 左下角
-    ctx.beginPath()
     ctx.moveTo(x1, y2 - cornerLen)
     ctx.lineTo(x1, y2)
     ctx.lineTo(x1 + cornerLen, y2)
-    ctx.stroke()
-    // 右下角
-    ctx.beginPath()
     ctx.moveTo(x2 - cornerLen, y2)
     ctx.lineTo(x2, y2)
     ctx.lineTo(x2, y2 - cornerLen)
     ctx.stroke()
 
-    // 禁用阴影（避免影响文字）
-    ctx.shadowColor = 'transparent'
-    ctx.shadowBlur = 0
-
     // 绘制标签
     const label = `${det.class_name} ${(det.confidence * 100).toFixed(0)}%`
-    ctx.font = 'bold 16px Arial, sans-serif'
+    const fontSize = 14 * dpr
+    ctx.font = `bold ${fontSize}px Arial, sans-serif`
     const textMetrics = ctx.measureText(label)
     const textWidth = textMetrics.width
-    const padding = 10
-    const tagHeight = 28
+    const padding = 8 * dpr
+    const tagHeight = 22 * dpr
 
-    // 标签背景
     ctx.fillStyle = color
     ctx.fillRect(x1, y1 - tagHeight, textWidth + padding * 2, tagHeight)
-
-    // 标签文字
+    
     ctx.fillStyle = '#ffffff'
-    ctx.fillText(label, x1 + padding, y1 - 8)
+    ctx.fillText(label, x1 + padding, y1 - (tagHeight - fontSize) / 2 - 1 * dpr)
 
-    // 绘制中心十字准星
-    const centerX = (x1 + x2) / 2
-    const centerY = (y1 + y2) / 2
-    const crossSize = 10
-    ctx.strokeStyle = color
-    ctx.lineWidth = 2
-    ctx.beginPath()
-    ctx.moveTo(centerX - crossSize, centerY)
-    ctx.lineTo(centerX + crossSize, centerY)
-    ctx.moveTo(centerX, centerY - crossSize)
-    ctx.lineTo(centerX, centerY + crossSize)
-    ctx.stroke()
-
-    // 绘制中心点
-    ctx.fillStyle = color
-    ctx.beginPath()
-    ctx.arc(centerX, centerY, 4, 0, 2 * Math.PI)
-    ctx.fill()
+    ctx.restore()
   })
 }
 

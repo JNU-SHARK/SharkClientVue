@@ -1,0 +1,13 @@
+{
+	"folders": [
+		{
+			"path": "../../../.."
+		},
+		{
+			"path": "../../../../../../SharkVisionLiteServer"
+		}
+	],
+	"settings": {
+		"powershell.cwd": "SharkClientVue"
+	}
+}

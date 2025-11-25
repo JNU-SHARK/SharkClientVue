@@ -18,10 +18,10 @@ const api: RobotAPI = {
       ipcRenderer.removeListener('python-server-status', listener)
     }
   },
-  
+
   // 获取Python项目路径
   getPythonProjectPath: () => ipcRenderer.invoke('get-python-project-path'),
-  
+
   // --- 新增: 暴露 Buffer 给渲染器 ---
   Buffer,
 
@@ -77,6 +77,32 @@ const api: RobotAPI = {
   },
   // --- 结束 ---
 
+  // --- 共享内存/Named Pipe 高性能通信 API ---
+  shm: {
+    connect: () => ipcRenderer.invoke('shm-connect'),
+    disconnect: () => ipcRenderer.invoke('shm-disconnect'),
+    status: () => ipcRenderer.invoke('shm-status'),
+    detect: (data: { jpegData: Uint8Array; config?: Record<string, unknown> }) =>
+      ipcRenderer.invoke('shm-detect', data)
+  },
+  // --- 结束 ---
+
+  // --- Pipe 服务器管理 API ---
+  pipeServer: {
+    start: (pythonProjectPath: string) =>
+      ipcRenderer.invoke('pipe-server-start', pythonProjectPath),
+    stop: () => ipcRenderer.invoke('pipe-server-stop'),
+    getStatus: () => ipcRenderer.invoke('pipe-server-status'),
+    onStatusChanged: (callback: (status: string) => void) => {
+      const listener = (_event: IpcRendererEvent, status: string): void => callback(status)
+      ipcRenderer.on('pipe-server-status', listener)
+      return () => {
+        ipcRenderer.removeListener('pipe-server-status', listener)
+      }
+    }
+  },
+  // --- 结束 ---
+
   // --- 新增: 为渲染器提供安全的随机字节 ---
   getRandomBytes: (size: number) => {
     return crypto.randomBytes(size)
@@ -85,7 +111,9 @@ const api: RobotAPI = {
   // --- 新增: 比赛状态控制 ---
   setMatchStatus: (status: 'waiting' | 'technical_pause' | 'paused' | 'running') =>
     ipcRenderer.send('set-match-status', status),
-  onMatchStatusChanged: (callback: (status: 'waiting' | 'technical_pause' | 'paused' | 'running') => void) => {
+  onMatchStatusChanged: (
+    callback: (status: 'waiting' | 'technical_pause' | 'paused' | 'running') => void
+  ) => {
     const listener = (_event: IpcRendererEvent, status: string): void => callback(status as any)
     ipcRenderer.on('match-status-changed', listener)
     return () => {

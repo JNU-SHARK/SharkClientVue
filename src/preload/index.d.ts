@@ -38,7 +38,9 @@ export interface RobotAPI {
   readVideoFile: (filePath: string) => Promise<ArrayBuffer> // 新增
   // --- 新增: 比赛状态控制 ---
   setMatchStatus: (status: 'waiting' | 'technical_pause' | 'paused' | 'running') => void
-  onMatchStatusChanged: (callback: (status: 'waiting' | 'technical_pause' | 'paused' | 'running') => void) => () => void
+  onMatchStatusChanged: (
+    callback: (status: 'waiting' | 'technical_pause' | 'paused' | 'running') => void
+  ) => () => void
   minimize: () => void
   maximize: () => void
   close: () => void
@@ -49,6 +51,53 @@ export interface RobotAPI {
     startServer: () => Promise<{ success: boolean; port: number; message?: string }>
     stopServer: () => Promise<{ success: boolean }>
     getStatus: () => Promise<{ running: boolean; port: number }>
+  }
+  // --- 结束 ---
+
+  // --- 共享内存/Named Pipe 高性能通信 API ---
+  shm: {
+    connect: () => Promise<{ success: boolean; message?: string; error?: string }>
+    disconnect: () => Promise<{ success: boolean }>
+    status: () => Promise<{ connected: boolean }>
+    detect: (data: {
+      jpegData: Uint8Array
+      config?: {
+        armorConf?: number
+        carConf?: number
+        iouThreshold?: number
+        maxSize?: number
+      }
+    }) => Promise<{
+      success: boolean
+      detections?: Array<{
+        bbox: [number, number, number, number]
+        class_name: string
+        confidence: number
+        team?: string
+      }>
+      image_size?: { width: number; height: number }
+      armor_count?: number
+      car_count?: number
+      total_count?: number
+      inference_time?: number
+      clientTotalTime?: number
+      error?: string
+    }>
+  }
+  // --- 结束 ---
+
+  // --- Pipe 服务器管理 API ---
+  pipeServer: {
+    start: (pythonProjectPath: string) => Promise<{
+      success: boolean
+      status: 'stopped' | 'starting' | 'running' | 'error'
+    }>
+    stop: () => Promise<{ success: boolean }>
+    getStatus: () => Promise<{
+      running: boolean
+      status: 'stopped' | 'starting' | 'running' | 'error'
+    }>
+    onStatusChanged: (callback: (status: string) => void) => () => void
   }
   // --- 结束 ---
 }

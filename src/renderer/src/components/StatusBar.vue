@@ -116,7 +116,7 @@ const formattedTime = computed(() => {
 // 启动倒计时
 function startCountdown(): void {
   if (timer || matchStatus.value !== 'running') return
-  
+
   timer = window.setInterval(() => {
     if (remainingTime.value > 0) {
       remainingTime.value--
@@ -139,13 +139,13 @@ function stopCountdown(): void {
 function setMatchStatus(status: MatchStatus): void {
   const oldStatus = matchStatus.value
   matchStatus.value = status
-  
+
   if (status === 'running' && oldStatus !== 'running') {
     startCountdown()
   } else if (status !== 'running' && oldStatus === 'running') {
     stopCountdown()
   }
-  
+
   // 重置时间（如果需要）
   if (status === 'waiting') {
     remainingTime.value = MAX_TIME
@@ -216,12 +216,9 @@ defineExpose({
 
       <!-- 比赛状态显示 - 醒目样式 -->
       <div v-if="showRemainingTime" class="match-status-display">
-        <div 
-          class="status-badge" 
-          :class="[
-            `status-${matchStatus}`,
-            { 'status-running': matchStatus === 'running' }
-          ]"
+        <div
+          class="status-badge"
+          :class="[`status-${matchStatus}`, { 'status-running': matchStatus === 'running' }]"
         >
           <div class="status-indicator"></div>
           <span class="status-text">{{ displayText }}</span>
@@ -286,7 +283,7 @@ defineExpose({
 .score-box-red {
   background: linear-gradient(135deg, rgba(239, 68, 68, 0.25) 0%, rgba(220, 38, 38, 0.15) 100%);
   border: 1px solid rgba(239, 68, 68, 0.5);
-  box-shadow: 
+  box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, 0.1),
     0 0 12px rgba(239, 68, 68, 0.3);
 }
@@ -299,7 +296,7 @@ defineExpose({
 .score-box-blue {
   background: linear-gradient(135deg, rgba(59, 130, 246, 0.25) 0%, rgba(37, 99, 235, 0.15) 100%);
   border: 1px solid rgba(59, 130, 246, 0.5);
-  box-shadow: 
+  box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, 0.1),
     0 0 12px rgba(59, 130, 246, 0.3);
 }
@@ -420,7 +417,10 @@ defineExpose({
   border-radius: 10px;
   font-weight: 600;
   font-size: 15px;
-  transition: background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+  transition:
+    background 0.3s ease,
+    border-color 0.3s ease,
+    box-shadow 0.3s ease;
   position: relative;
   overflow: hidden;
   box-sizing: border-box;
@@ -505,7 +505,8 @@ defineExpose({
 }
 
 @keyframes pulse {
-  0%, 100% {
+  0%,
+  100% {
     opacity: 1;
     transform: scale(1);
   }
@@ -516,7 +517,8 @@ defineExpose({
 }
 
 @keyframes pulseRunning {
-  0%, 100% {
+  0%,
+  100% {
     opacity: 1;
     transform: scale(1);
     box-shadow: 0 0 10px rgba(16, 185, 129, 0.9);

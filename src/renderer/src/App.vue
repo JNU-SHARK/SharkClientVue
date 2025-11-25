@@ -73,7 +73,11 @@ function selectTab(t: Tab): void {
 
 <template>
   <div id="app-root" :class="{ 'fullscreen-content-active': isFullScreenContentActive }">
-    <StatusBar ref="statusBarRef" :robot-status="robotStatus" :show-remaining-time="current === 'Dashboard'" />
+    <StatusBar
+      ref="statusBarRef"
+      :robot-status="robotStatus"
+      :show-remaining-time="current === 'Dashboard'"
+    />
     <TitleBar v-if="!isFullScreen" />
     <div class="app-content-wrapper">
       <main :class="['content', { 'no-padding': isFullScreenContentActive }]">
