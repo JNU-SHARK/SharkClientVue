@@ -86,23 +86,23 @@ const PYTHON_SERVER_PORT = 8000 // FastAPI 默认端口
 function startPythonServer(pythonProjectPath: string): Promise<boolean> {
   return new Promise((resolve, reject) => {
     if (!pythonProjectPath || typeof pythonProjectPath !== 'string') {
-      console.error('[Main] Python 项目路径无效')
+      console.error('[Main] Invalid Python project path')
       resolve(false)
       return
     }
-    console.log('[Main] 启动 Python 检测服务器 (FastAPI)...')
-    console.log('[Main] Python 项目路径:', pythonProjectPath)
-    console.log('[Main] 工作目录存在:', existsSync(pythonProjectPath))
+    console.log('[Main] Starting Python detection server (FastAPI)...')
+    console.log('[Main] Python project path:', pythonProjectPath)
+    console.log('[Main] Working directory exists:', existsSync(pythonProjectPath))
 
     try {
       // 使用真实的检测服务器（main.py），而非测试服务器
       const serverPath = join(pythonProjectPath, 'server', 'main.py')
-      console.log('[Main] 服务器文件:', serverPath)
-      console.log('[Main] 服务器文件存在:', existsSync(serverPath))
+      console.log('[Main] Server file:', serverPath)
+      console.log('[Main] Server file exists:', existsSync(serverPath))
 
       if (!existsSync(serverPath)) {
-        console.error('[Main] 服务器文件不存在:', serverPath)
-        console.error('[Main] 请确认路径是否指向 SharkVisionLiteServer 项目根目录')
+        console.error('[Main] Server file not found:', serverPath)
+        console.error('[Main] Please verify the path points to SharkVisionLiteServer root')
         resolve(false)
         return
       }
@@ -124,10 +124,10 @@ function startPythonServer(pythonProjectPath: string): Promise<boolean> {
       let serverReady = false
       let startupTimeout: NodeJS.Timeout
 
-      // 设置启动超时（30秒）
+      // Set startup timeout (30 seconds)
       startupTimeout = setTimeout(() => {
         if (!serverReady) {
-          console.error('[Main] Python 服务器启动超时')
+          console.error('[Main] Python server startup timeout')
           stopPythonServer()
           resolve(false)
         }
@@ -137,11 +137,11 @@ function startPythonServer(pythonProjectPath: string): Promise<boolean> {
         const msg = data.toString().trim()
         console.log('[Python Server]', msg)
         
-        // 检测服务器就绪消息
+        // Detect server ready message
         if (msg.includes('Uvicorn running on http://127.0.0.1:8000') || 
             msg.includes('Application startup complete') ||
             msg.includes('INFO:     Application startup complete')) {
-          console.log('[Main] Python 服务器已完全启动并开始监听')
+          console.log('[Main] Python server fully started and listening')
           serverReady = true
           clearTimeout(startupTimeout)
           resolve(true)
@@ -152,10 +152,10 @@ function startPythonServer(pythonProjectPath: string): Promise<boolean> {
         const msg = data.toString().trim()
         console.error('[Python Server Error]', msg)
         
-        // 也检查stderr中的启动消息（某些情况下uvicorn可能输出到stderr）
+        // Also check stderr for startup messages (uvicorn may output to stderr)
         if (msg.includes('Uvicorn running on http://127.0.0.1:8000') || 
             msg.includes('Application startup complete')) {
-          console.log('[Main] Python 服务器已完全启动并开始监听 (stderr)')
+          console.log('[Main] Python server fully started and listening (stderr)')
           serverReady = true
           clearTimeout(startupTimeout)
           resolve(true)
@@ -163,13 +163,13 @@ function startPythonServer(pythonProjectPath: string): Promise<boolean> {
       })
       
       pythonProcess.on('error', (error) => {
-        console.error('[Main] Python 进程启动失败:', error.message)
+        console.error('[Main] Python process failed to start:', error.message)
         clearTimeout(startupTimeout)
         resolve(false)
       })
       
       pythonProcess.on('close', (code) => {
-        console.log(`[Main] Python 服务器进程退出，代码: ${code}`)
+        console.log(`[Main] Python server process exited, code: ${code}`)
         pythonProcess = null
         if (!serverReady) {
           clearTimeout(startupTimeout)
@@ -178,36 +178,36 @@ function startPythonServer(pythonProjectPath: string): Promise<boolean> {
       })
       
       if (pythonProcess.pid) {
-        console.log('[Main] Python 服务器启动成功，PID:', pythonProcess.pid)
+        console.log('[Main] Python server started successfully, PID:', pythonProcess.pid)
       } else {
-        console.log('[Main] Python 服务器已启动（PID 未知）')
+        console.log('[Main] Python server started (PID unknown)')
       }
       
-      // 保存路径到设置文件
+      // Save path to settings file
       const settings = readSettings()
       settings.pythonProjectPath = pythonProjectPath
       writeSettings(settings)
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error)
-      console.error('[Main] 启动 Python 服务器失败:', errorMessage)
+      console.error('[Main] Failed to start Python server:', errorMessage)
       resolve(false)
     }
   })
 }
-// --- 新增: 通过 IPC 启动服务器 ---
+// --- IPC handler to start server ---
 ipcMain.handle('start-python-server', async (_event, pythonProjectPath: string) => {
   stopPythonServer()
   
-  // 启动服务器并等待其完全就绪
+  // Start server and wait for it to be fully ready
   const success = await startPythonServer(pythonProjectPath)
   
   if (success) {
-    // 广播服务器状态给所有窗口（仅在窗口未销毁时）
+    // Broadcast server status to all windows (only if window is not destroyed)
     if (mainWindow && !mainWindow.isDestroyed()) {
       try {
         mainWindow.webContents.send('python-server-status', 'running')
       } catch {
-        console.warn('[Main] 无法发送服务器状态（窗口可能已销毁）')
+        console.warn('[Main] Failed to send server status (window may be destroyed)')
       }
     }
   }
@@ -217,63 +217,63 @@ ipcMain.handle('start-python-server', async (_event, pythonProjectPath: string) 
 
 function stopPythonServer(): void {
   if (pythonProcess) {
-    console.log('[Main] 停止 Python 检测服务器...')
+    console.log('[Main] Stopping Python detection server...')
     const pid = pythonProcess.pid
 
-    // 广播服务器停止状态（仅在窗口未销毁时）
+    // Broadcast server stop status (only if window is not destroyed)
     if (mainWindow && !mainWindow.isDestroyed()) {
       try {
         mainWindow.webContents.send('python-server-status', 'stopped')
       } catch {
-        console.warn('[Main] 无法发送服务器状态（窗口可能已销毁）')
+        console.warn('[Main] Failed to send server status (window may be destroyed)')
       }
     }
 
-    // Windows 上使用 taskkill 强制终止进程树
+    // On Windows use taskkill to force terminate process tree
     if (process.platform === 'win32' && pid) {
       try {
-        // 使用 spawnSync 同步执行，确保进程被终止后再继续
+        // Use spawnSync for synchronous execution, ensure process is terminated before continuing
         const result = spawnSync('taskkill', ['/pid', pid.toString(), '/T', '/F'], {
           shell: true,
           windowsHide: true
         })
 
         if (result.error) {
-          console.error('[Main] taskkill 执行失败:', result.error)
+          console.error('[Main] taskkill execution failed:', result.error)
           pythonProcess.kill('SIGKILL')
         } else {
-          console.log('[Main] taskkill 执行成功, PID:', pid)
+          console.log('[Main] taskkill executed successfully, PID:', pid)
         }
       } catch (error) {
-        console.error('[Main] taskkill 异常:', error)
+        console.error('[Main] taskkill exception:', error)
         try {
           pythonProcess.kill('SIGKILL')
         } catch (killError) {
-          console.error('[Main] kill 失败:', killError)
+          console.error('[Main] kill failed:', killError)
         }
       }
     } else {
-      // 非 Windows 平台使用标准 kill
+      // Non-Windows platform use standard kill
       try {
         pythonProcess.kill('SIGTERM')
-        // 等待一下，如果还没终止则强制杀死
+        // Wait a bit, if not terminated then force kill
         setTimeout(() => {
           if (pythonProcess && !pythonProcess.killed) {
             pythonProcess.kill('SIGKILL')
           }
         }, 1000)
       } catch (error) {
-        console.error('[Main] kill 失败:', error)
+        console.error('[Main] kill failed:', error)
       }
     }
 
     pythonProcess = null
   }
 
-  // 额外清理：尝试杀死占用 8000 端口的 Python 进程
+  // Extra cleanup: try to kill Python process occupying port 8000
   if (process.platform === 'win32') {
     try {
-      // 查找占用 8000 端口的进程
+      // Find process occupying port 8000
       const netstatResult = spawnSync('netstat', ['-ano'], {
         shell: true,
         encoding: 'utf8',
@@ -287,22 +287,22 @@ function stopPythonServer(): void {
             const match = line.trim().split(/\s+/)
             const portPid = match[match.length - 1]
             if (portPid && /^\d+$/.test(portPid)) {
-              console.log('[Main] 发现端口 8000 被进程占用, PID:', portPid)
+              console.log('[Main] Found process occupying port 8000, PID:', portPid)
               spawnSync('taskkill', ['/pid', portPid, '/F'], {
                 shell: true,
                 windowsHide: true
               })
-              console.log('[Main] 已清理端口 8000 的进程')
+              console.log('[Main] Cleaned up process on port 8000')
             }
           }
         }
       }
     } catch (error) {
-      console.error('[Main] 端口清理失败:', error)
+      console.error('[Main] Port cleanup failed:', error)
     }
   }
 }
-// --- 结束 ---
+// --- End ---
 
 let splashWindow: BrowserWindow | null
 
@@ -360,13 +360,13 @@ function createWindow(): void {
     }, 2000) // 至少显示2秒闪屏
   })
 
-  // --- F11 快捷键控制 ---
+  // --- F11 Shortcut Control ---
   ipcMain.on('set-f11-shortcut', (_event, enabled: boolean) => {
-    console.log('[Main] 收到 F11 快捷键设置请求:', enabled)
+    console.log('[Main] F11 shortcut request received:', enabled)
     isF11Enabled = enabled
-    console.log('[Main] F11 状态已更新为:', isF11Enabled)
+    console.log('[Main] F11 state updated to:', isF11Enabled)
   })
-  // --- 结束 ---
+  // --- End ---
 
   // --- 响应应用信息请求 ---
   ipcMain.handle('get-app-info', () => {
@@ -498,9 +498,9 @@ function createWindow(): void {
   })
   // --- 结束 ---
 
-  // 窗口关闭时清理 Python 服务
+  // Clean up Python service when window closes
   mainWindow.on('closed', () => {
-    console.log('[Main] 主窗口关闭，清理 Python 服务')
+    console.log('[Main] Main window closed, cleaning up Python service')
     stopPythonServer()
     mainWindow = null
   })
@@ -572,18 +572,18 @@ app.whenReady().then(() => {
 
   // --- 启动 Python 检测服务器（已改为手动启动） ---
 
-  // --- 注册全局 F11 快捷键（始终注册，但根据状态控制是否执行）---
+  // --- Register global F11 shortcut (always registered, but controlled by state) ---
   globalShortcut.register('F11', () => {
-    console.log('[Main] F11 按下，当前启用状态:', isF11Enabled)
+    console.log('[Main] F11 pressed, current enabled state:', isF11Enabled)
     if (isF11Enabled && mainWindow && !mainWindow.isDestroyed()) {
       const isFullScreen = mainWindow.isFullScreen()
       mainWindow.setFullScreen(!isFullScreen)
-      console.log('[Main] F11 切换全屏:', !isFullScreen)
+      console.log('[Main] F11 toggle fullscreen:', !isFullScreen)
     } else {
-      console.log('[Main] F11 被禁用，忽略操作')
+      console.log('[Main] F11 disabled, ignoring')
     }
   })
-  console.log('[Main] F11 全局快捷键已注册')
+  console.log('[Main] F11 global shortcut registered')
 
   app.on('activate', function () {
     // On macOS it's common to re-create a window in the app when the
@@ -602,15 +602,15 @@ app.on('window-all-closed', () => {
   }
 })
 
-// 确保应用退出前清理所有资源
+// Ensure all resources are cleaned up before app exits
 app.on('before-quit', () => {
-  console.log('[Main] 应用准备退出，清理资源...')
+  console.log('[Main] App preparing to quit, cleaning up resources...')
   stopPythonServer()
 })
 
 app.on('will-quit', () => {
-  console.log('[Main] 应用即将退出，注销快捷键...')
-  stopPythonServer() // 再次确保清理
+  console.log('[Main] App about to quit, unregistering shortcuts...')
+  stopPythonServer() // Ensure cleanup again
   globalShortcut.unregisterAll()
 })
 

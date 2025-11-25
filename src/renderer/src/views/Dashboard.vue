@@ -6,6 +6,7 @@ import HudPanel from '../components/HudPanel.vue'
 import DetectionOverlay, { type Detection } from '../components/DetectionOverlay.vue'
 import CrosshairSettings, { type CrosshairConfig } from '../components/CrosshairSettings.vue'
 import CustomSelect, { type SelectOption } from '../components/CustomSelect.vue'
+import { smartEncodeCanvasToJpeg, isWebCodecsSupported, benchmarkEncoding } from '../store/gpu-encoder'
 
 // ==================== 常量定义 ====================
 const DETECTION_API_URL = 'http://127.0.0.1:8000/detect'
@@ -69,6 +70,17 @@ const detectionConfig = ref({
   roiExpand: 0.15       // ROI扩展比例 (15%)
 })
 
+// 客户端编码配置
+const encodeConfig = ref({
+  quality: 0.6,         // JPEG质量 (降低以提升性能)
+  maxSize: 960,         // 编码前下采样尺寸
+  enableDownsample: true // 启用下采样
+})
+
+// 编码方式状态
+const encodingMethod = ref<'gpu' | 'cpu'>('cpu')
+const gpuSupported = ref(false)
+
 // 视频状态
 const videoEl = ref<HTMLVideoElement | null>(null)
 const videoStatus = ref('按 P 键打开菜单，选择视频源后连接')
@@ -101,6 +113,59 @@ const handleBrowseVideoFile = async (): Promise<void> => {
   }
 }
 
+/**
+ * 运行编码性能测试
+ */
+const runEncodingBenchmark = async (): Promise<void> => {
+  if (!videoEl.value) {
+    console.warn('[性能测试] 没有可用的视频元素')
+    return
+  }
+
+  try {
+    // 创建测试Canvas
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d')
+    if (!ctx) {
+      console.error('[性能测试] 无法创建Canvas上下文')
+      return
+    }
+
+    // 设置Canvas尺寸
+    canvas.width = videoEl.value.videoWidth || 1280
+    canvas.height = videoEl.value.videoHeight || 720
+
+    // 绘制当前视频帧
+    ctx.drawImage(videoEl.value, 0, 0, canvas.width, canvas.height)
+
+    // 运行性能测试
+    console.log('[性能测试] 开始编码性能基准测试...')
+    const results = await benchmarkEncoding(canvas, 10) // 10次迭代
+
+    // 显示结果
+    if (results.gpuTime > 0) {
+      console.log(`[性能测试] 测试完成:
+        GPU编码: ${results.gpuTime.toFixed(2)}ms
+        CPU编码: ${results.cpuTime.toFixed(2)}ms
+        加速比: ${results.speedup.toFixed(2)}x`)
+    } else {
+      console.log(`[性能测试] 测试完成:
+        CPU编码: ${results.cpuTime.toFixed(2)}ms
+        GPU编码: 不支持`)
+    }
+
+    alert(`性能测试完成！\n\n${
+      results.gpuTime > 0
+        ? `GPU编码: ${results.gpuTime.toFixed(2)}ms\nCPU编码: ${results.cpuTime.toFixed(2)}ms\n加速比: ${results.speedup.toFixed(2)}x`
+        : `CPU编码: ${results.cpuTime.toFixed(2)}ms\nGPU编码: 不支持`
+    }`)
+
+  } catch (error) {
+    console.error('[性能测试] 测试失败:', error)
+    alert('性能测试失败，请查看控制台日志')
+  }
+}
+
 // ==================== 目标检测相关 ====================
 const detectionEnabled = ref(false)
 const detections = ref<Detection[]>([])
@@ -110,6 +175,7 @@ let detectionFrameId: number | null = null
 let detectionWebSocket: WebSocket | null = null
 let wsReconnectTimer: number | null = null
 let isProcessingFrame = false  // 流控标志：防止消息堆积
+let clientDownsampleScale = 1.0  // 客户端下采样缩放比例，用于坐标还原
 
 // 性能统计
 const detectionStats = ref({
@@ -178,6 +244,21 @@ const connectDetectionWebSocket = (): void => {
         
         if (result.success && Array.isArray(result.detections)) {
           const renderStart = performance.now()
+          
+          // 将服务器返回的坐标缩放回原始视频分辨率
+          // 服务器返回的坐标是基于客户端下采样后的图像
+          if (clientDownsampleScale !== 1.0) {
+            const invScale = 1.0 / clientDownsampleScale
+            result.detections.forEach((det: Detection) => {
+              det.bbox = [
+                Math.round(det.bbox[0] * invScale),
+                Math.round(det.bbox[1] * invScale),
+                Math.round(det.bbox[2] * invScale),
+                Math.round(det.bbox[3] * invScale)
+              ] as [number, number, number, number]
+            })
+          }
+          
           detections.value = result.detections
           const renderEnd = performance.now()
 
@@ -372,17 +453,25 @@ async function captureAndDetect(): Promise<void> {
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
     const captureEnd = performance.now()
 
-    // 转换为 JPEG Blob (质量 0.8)
-    const encodeStart = performance.now()
-    const blob = await new Promise<Blob | null>((resolve) => {
-      canvas.toBlob(resolve, 'image/jpeg', 0.8)
-    })
-    
-    if (!blob) {
-      console.warn('[Dashboard] JPEG编码失败')
-      return
+    // 计算客户端下采样比例（用于坐标还原）
+    const maxSize = encodeConfig.value.maxSize
+    const enableDownsample = encodeConfig.value.enableDownsample
+    if (enableDownsample && maxSize > 0 && (canvas.width > maxSize || canvas.height > maxSize)) {
+      clientDownsampleScale = Math.min(maxSize / canvas.width, maxSize / canvas.height)
+    } else {
+      clientDownsampleScale = 1.0
     }
-    
+
+    // 转换为 JPEG Blob - 使用GPU加速编码 + 下采样优化
+    const encodeStart = performance.now()
+    const blob = await smartEncodeCanvasToJpeg(
+      canvas, 
+      encodeConfig.value.quality,
+      encodeConfig.value.maxSize,
+      encodeConfig.value.enableDownsample
+    )
+    encodingMethod.value = gpuSupported.value ? 'gpu' : 'cpu'
+
     const encodeEnd = performance.now()
 
     // 准备配置JSON
@@ -862,7 +951,11 @@ const robotOptions = computed<SelectOption[]>(() => {
 // ==================== 生命周期钩子 ====================
 onMounted(async () => {
   console.log('[Dashboard] 组件已挂载')
-  
+
+  // 检查GPU编码支持
+  gpuSupported.value = isWebCodecsSupported()
+  console.log('[Dashboard] GPU编码支持:', gpuSupported.value)
+
   // 注册全局快捷键
   window.addEventListener('keydown', handleKeyDown)
 
@@ -1046,6 +1139,12 @@ onDeactivated(() => {
           <div class="status-row status-detail">
             <span>├ JPEG编码:</span>
             <span class="value">{{ detectionStats.encodeTime }}ms</span>
+          </div>
+          <div class="status-row status-detail">
+            <span>├ 编码方式:</span>
+            <span class="value" :class="encodingMethod === 'gpu' ? 'text-success' : 'text-warning'">
+              {{ encodingMethod === 'gpu' ? 'GPU加速' : 'CPU编码' }}
+            </span>
           </div>
           <div class="status-row status-detail">
             <span>├ 网络传输:</span>
@@ -1342,6 +1441,20 @@ onDeactivated(() => {
                     <polyline points="9 18 15 12 9 6"></polyline>
                   </svg>
                 </button>
+                <button class="action-card" @click="runEncodingBenchmark">
+                  <div class="action-icon">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path>
+                    </svg>
+                  </div>
+                  <div class="action-content">
+                    <div class="action-title">编码性能测试</div>
+                    <div class="action-desc">比较GPU与CPU JPEG编码性能</div>
+                  </div>
+                  <svg class="action-arrow" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="9 18 15 12 9 6"></polyline>
+                  </svg>
+                </button>
               </div>
 
               <div class="panel-section">
@@ -1431,6 +1544,69 @@ onDeactivated(() => {
                     class="slider"
                   />
                   <div class="slider-hint">车辆边界框扩展范围，用于装甲板检测</div>
+                </div>
+              </div>
+
+              <div class="panel-section">
+                <h4 class="section-title">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                    <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                    <polyline points="21 15 16 10 5 21"></polyline>
+                  </svg>
+                  图像编码配置
+                </h4>
+                
+                <div class="slider-group">
+                  <label class="slider-label">
+                    <span class="label-text">JPEG质量</span>
+                    <span class="label-value">{{ (encodeConfig.quality * 100).toFixed(0) }}%</span>
+                  </label>
+                  <input 
+                    type="range" 
+                    v-model.number="encodeConfig.quality" 
+                    min="0.3" 
+                    max="0.9" 
+                    step="0.1"
+                    class="slider"
+                  />
+                  <div class="slider-hint">降低质量可减少编码时间和网络传输</div>
+                </div>
+
+                <div class="slider-group">
+                  <label class="slider-label">
+                    <span class="label-text">编码分辨率</span>
+                    <span class="label-value">{{ encodeConfig.maxSize }}px</span>
+                  </label>
+                  <input 
+                    type="range" 
+                    v-model.number="encodeConfig.maxSize" 
+                    min="480" 
+                    max="1280" 
+                    step="160"
+                    class="slider"
+                  />
+                  <div class="slider-hint">编码前下采样尺寸，降低可大幅提升性能</div>
+                </div>
+
+                <div class="toggle-option">
+                  <label class="toggle-label">
+                    <input 
+                      type="checkbox" 
+                      v-model="encodeConfig.enableDownsample"
+                      class="toggle-input"
+                    />
+                    <span class="toggle-switch"></span>
+                    <span class="toggle-text">启用下采样</span>
+                  </label>
+                  <div class="slider-hint">关闭后使用原始分辨率编码</div>
+                </div>
+
+                <div class="encode-status">
+                  <span class="status-label">编码方式:</span>
+                  <span class="status-badge" :class="encodingMethod">
+                    {{ encodingMethod === 'gpu' ? 'GPU加速' : 'CPU' }}
+                  </span>
                 </div>
               </div>
             </div>
@@ -1728,21 +1904,27 @@ onDeactivated(() => {
   gap: 12px;
 }
 
-/* 新设置模态框样式 */
+/* 新设置模态框样式 - 磨砂玻璃效果 */
 .settings-modal {
   width: 720px !important;
   max-width: 95vw;
   max-height: 85vh;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(135deg, rgba(15, 15, 20, 0.98) 0%, rgba(20, 20, 30, 0.98) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.8);
+  /* 磨砂玻璃效果 - 与 StatusBar/HudPanel 统一 */
+  background-color: rgba(25, 28, 38, 0.65);
+  backdrop-filter: blur(30px) saturate(1.2);
+  -webkit-backdrop-filter: blur(30px) saturate(1.2);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.05),
+    0 25px 50px -12px rgba(0, 0, 0, 0.5);
 }
 
 .settings-header {
   padding: 24px 28px 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .settings-header h3 {
@@ -1764,8 +1946,8 @@ onDeactivated(() => {
   display: flex;
   gap: 4px;
   padding: 0 24px;
-  background: rgba(0, 0, 0, 0.2);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(0, 0, 0, 0.15);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .tab-item {
@@ -1862,8 +2044,8 @@ onDeactivated(() => {
   align-items: center;
   gap: 12px;
   padding: 20px 16px;
-  background: rgba(0, 0, 0, 0.25);
-  border: 2px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
   cursor: pointer;
   transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
@@ -1876,15 +2058,17 @@ onDeactivated(() => {
 }
 
 .source-card:hover {
-  border-color: rgba(59, 130, 246, 0.4);
-  background: rgba(59, 130, 246, 0.08);
+  border-color: rgba(59, 130, 246, 0.5);
+  background: rgba(59, 130, 246, 0.1);
   transform: translateY(-2px);
 }
 
 .source-card.selected {
-  border-color: #3b82f6;
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.15) 0%, rgba(59, 130, 246, 0.08) 100%);
-  box-shadow: 0 0 20px rgba(59, 130, 246, 0.2);
+  border-color: rgba(59, 130, 246, 0.6);
+  background: rgba(59, 130, 246, 0.15);
+  box-shadow: 
+    inset 0 1px 1px rgba(255, 255, 255, 0.1),
+    0 0 20px rgba(59, 130, 246, 0.15);
 }
 
 .source-card.selected::before {
@@ -2306,6 +2490,90 @@ onDeactivated(() => {
   font-size: 11px;
   color: rgba(255, 255, 255, 0.4);
   font-style: italic;
+}
+
+/* Toggle 开关样式 */
+.toggle-option {
+  margin-bottom: 12px;
+}
+
+.toggle-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.toggle-input {
+  display: none;
+}
+
+.toggle-switch {
+  position: relative;
+  width: 44px;
+  height: 22px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 11px;
+  transition: background 0.2s;
+}
+
+.toggle-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.7);
+  border-radius: 50%;
+  transition: transform 0.2s;
+}
+
+.toggle-input:checked + .toggle-switch {
+  background: rgba(102, 187, 106, 0.6);
+}
+
+.toggle-input:checked + .toggle-switch::after {
+  transform: translateX(22px);
+  background: #66bb6a;
+}
+
+.toggle-text {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+/* 编码状态显示 */
+.encode-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 6px;
+}
+
+.encode-status .status-label {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.encode-status .status-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 4px;
+}
+
+.encode-status .status-badge.gpu {
+  background: rgba(102, 187, 106, 0.2);
+  color: #66bb6a;
+}
+
+.encode-status .status-badge.cpu {
+  background: rgba(255, 193, 7, 0.2);
+  color: #ffc107;
 }
 
 .browse-btn:active {
