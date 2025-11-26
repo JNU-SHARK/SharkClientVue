@@ -8,6 +8,56 @@ export interface RobotTelemetry {
   timestamp: number
 }
 
+// --- 机器人配置类型 ---
+export interface RobotLevelConfig {
+  maxHealth: number
+  maxPower: number
+  bufferEnergy: number
+  capacitorMax: number
+}
+
+export interface RobotTypeConfig {
+  name: string
+  maxLevel: number
+  hasCapacitor: boolean
+  levels: Record<number, RobotLevelConfig>
+}
+
+export interface RobotMapping {
+  type: string
+  team: string
+  number: number
+}
+
+export interface RobotConfigFile {
+  robotTypes: Record<string, RobotTypeConfig>
+  robotMappings: Record<string, RobotMapping>
+}
+
+export interface RobotConfigResult {
+  type: string
+  team: string
+  number: number
+  typeConfig: RobotTypeConfig
+}
+// --- 结束 ---
+
+// --- UDP 图传编码类型 ---
+export type UdpCodecType = 'mjpeg' | 'h264' | 'h265' | 'auto'
+
+export interface UdpFrameInfo {
+  type: 'jpeg' | 'h264' | 'h265' | 'unknown'
+  isKeyframe: boolean
+  nalType?: number
+  timestamp: number
+}
+
+export interface UdpFrameData {
+  data: ArrayBuffer
+  info: UdpFrameInfo
+}
+// --- 结束 ---
+
 export interface RobotAPI {
   selectDirectory: () => Promise<string>
   selectFile: () => Promise<string>
@@ -32,6 +82,12 @@ export interface RobotAPI {
 
   getAppInfo: () => Promise<{ name: string; version: string }>
   getRobotTypes: () => Promise<string[]>
+  
+  // --- 新增: 机器人配置 API ---
+  getRobotConfig: () => Promise<RobotConfigFile | null>
+  getRobotConfigByName: (robotName: string) => Promise<RobotConfigResult | null>
+  // --- 结束 ---
+  
   setF11Shortcut: (enabled: boolean) => void
   logWorkerMessage: (message: string) => void // 新增
   getRandomBytes: (size: number) => Buffer // 新增, 用于 WebRTC shim
@@ -98,6 +154,89 @@ export interface RobotAPI {
       status: 'stopped' | 'starting' | 'running' | 'error'
     }>
     onStatusChanged: (callback: (status: string) => void) => () => void
+  }
+  // --- 结束 ---
+
+  // --- UDP 图传视频流 API ---
+  udpStream: {
+    start: (config: {
+      host: string
+      port: number
+      bufferSize: number
+      codec: UdpCodecType
+    }) => Promise<{
+      success: boolean
+      error?: string
+    }>
+    stop: () => Promise<{ success: boolean }>
+    getStatus: () => Promise<{
+      running: boolean
+      host?: string
+      port?: number
+    }>
+    onFrame: (callback: (frameData: UdpFrameData) => void) => () => void
+    onError: (callback: (error: string) => void) => () => void
+  }
+  // --- 结束 ---
+
+  // --- WebRTC 信令服务器 API ---
+  startSignalingServer?: () => Promise<{
+    success: boolean
+    address?: string
+    error?: string
+  }>
+  stopSignalingServer?: () => Promise<{ success: boolean }>
+  onSignalingStatus?: (
+    callback: (data: { status: string; address?: string; clients?: number }) => void
+  ) => () => void
+  onSignalingOffer?: (
+    callback: (data: { clientId: string; offer: RTCSessionDescriptionInit }) => void
+  ) => () => void
+  sendSignalingAnswer?: (clientId: string, answer: RTCSessionDescriptionInit) => void
+  sendSignalingCandidate?: (clientId: string, candidate: RTCIceCandidateInit) => void
+  // --- 结束 ---
+
+  // --- MQTT API ---
+  mqtt: {
+    connect: (config: {
+      brokerUrl: string
+      clientId?: string
+      username?: string
+      password?: string
+      topics?: string[]
+    }) => Promise<{ success: boolean; error?: string }>
+    disconnect: () => Promise<{ success: boolean }>
+    publish: (data: {
+      topic: string
+      messageType: string
+      payload: object
+      qos?: 0 | 1 | 2
+      retain?: boolean
+    }) => Promise<{ success: boolean; error?: string }>
+    publishRaw: (data: {
+      topic: string
+      message: string
+      qos?: 0 | 1 | 2
+      retain?: boolean
+    }) => Promise<{ success: boolean; error?: string }>
+    subscribe: (topics: string | string[]) => Promise<{ success: boolean; error?: string }>
+    unsubscribe: (topics: string | string[]) => Promise<{ success: boolean; error?: string }>
+    getStatus: () => Promise<{ status: string; connected: boolean }>
+    onStatus: (callback: (data: { status: string; connected: boolean }) => void) => () => void
+    onMessage: (
+      callback: (data: {
+        topic: string
+        messageType: string
+        data: object | string
+        raw: string
+        timestamp: number
+      }) => void
+    ) => () => void
+    // 本地 Broker API
+    startLocalBroker: (port: number) => Promise<{ success: boolean; port?: number; error?: string }>
+    stopLocalBroker: () => Promise<{ success: boolean }>
+    getLocalBrokerStatus: () => Promise<{ status: string; port: number }>
+    onLocalBrokerStatus: (callback: (data: { status: string; port: number }) => void) => () => void
   }
   // --- 结束 ---
 }

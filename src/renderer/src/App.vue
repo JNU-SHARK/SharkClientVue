@@ -28,7 +28,12 @@ const robotStatus = ref({
   gyro: false,
   deployed: true,
   noAmmo: false,
-  overcharge: 1500
+  overcharge: 0,
+  bufferEnergy: 60,
+  actualEnergy: 0,
+  maxBufferEnergy: 60,
+  maxActualEnergy: 150,
+  hasCapacitor: true
 })
 
 const statusBarRef = ref()
@@ -48,11 +53,20 @@ const resetScore = () => {
   statusBarRef.value?.resetScore()
 }
 
+// 更新机器人状态（供 Dashboard 调用）
+const updateRobotStatus = (updates: Partial<typeof robotStatus.value>) => {
+  Object.assign(robotStatus.value, updates)
+}
+
 // Provide methods to child components
 provide('statusBarMethods', {
   updateScore,
   resetScore
 })
+
+// 提供机器人状态和更新方法给子组件
+provide('robotStatus', robotStatus)
+provide('updateRobotStatus', updateRobotStatus)
 
 onMounted(() => {
   cleanupListener = window.api.onMaximizedStateChanged((state) => {

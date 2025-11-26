@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, IpcRendererEvent } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import { RobotAPI, RobotTelemetry } from './index.d'
+import { RobotAPI, RobotTelemetry, UdpFrameData } from './index.d'
 import * as crypto from 'crypto'
 import { Buffer } from 'buffer' // <--- 新增
 
@@ -60,6 +60,10 @@ const api: RobotAPI = {
   // --- 新增: 获取机器人列表 ---
   getRobotTypes: () => ipcRenderer.invoke('get-robot-types'),
 
+  // --- 新增: 获取机器人配置 ---
+  getRobotConfig: () => ipcRenderer.invoke('get-robot-config'),
+  getRobotConfigByName: (robotName: string) => ipcRenderer.invoke('get-robot-config-by-name', robotName),
+
   // --- F11 快捷键控制 ---
   setF11Shortcut: (enabled: boolean) => ipcRenderer.send('set-f11-shortcut', enabled),
 
@@ -98,6 +102,140 @@ const api: RobotAPI = {
       ipcRenderer.on('pipe-server-status', listener)
       return () => {
         ipcRenderer.removeListener('pipe-server-status', listener)
+      }
+    }
+  },
+  // --- 结束 ---
+
+  // --- UDP 图传视频流 API ---
+  udpStream: {
+    start: (config: { host: string; port: number; bufferSize: number; codec: string }) =>
+      ipcRenderer.invoke('udp-stream-start', config),
+    stop: () => ipcRenderer.invoke('udp-stream-stop'),
+    getStatus: () => ipcRenderer.invoke('udp-stream-status'),
+    onFrame: (callback: (frameData: UdpFrameData) => void) => {
+      const listener = (_event: IpcRendererEvent, frameData: UdpFrameData): void =>
+        callback(frameData)
+      ipcRenderer.on('udp-stream-frame', listener)
+      return () => {
+        ipcRenderer.removeListener('udp-stream-frame', listener)
+      }
+    },
+    onError: (callback: (error: string) => void) => {
+      const listener = (_event: IpcRendererEvent, error: string): void => callback(error)
+      ipcRenderer.on('udp-stream-error', listener)
+      return () => {
+        ipcRenderer.removeListener('udp-stream-error', listener)
+      }
+    }
+  },
+  // --- 结束 ---
+
+  // --- WebRTC 信令服务器 API ---
+  startSignalingServer: () => ipcRenderer.invoke('start-signaling-server'),
+  stopSignalingServer: () => ipcRenderer.invoke('stop-signaling-server'),
+  onSignalingStatus: (
+    callback: (data: { status: string; address?: string; clients?: number }) => void
+  ) => {
+    const listener = (
+      _event: IpcRendererEvent,
+      data: { status: string; address?: string; clients?: number }
+    ): void => callback(data)
+    ipcRenderer.on('signaling-status', listener)
+    return () => {
+      ipcRenderer.removeListener('signaling-status', listener)
+    }
+  },
+  onSignalingOffer: (
+    callback: (data: { clientId: string; offer: RTCSessionDescriptionInit }) => void
+  ) => {
+    const listener = (
+      _event: IpcRendererEvent,
+      data: { clientId: string; offer: RTCSessionDescriptionInit }
+    ): void => callback(data)
+    ipcRenderer.on('signaling-offer', listener)
+    return () => {
+      ipcRenderer.removeListener('signaling-offer', listener)
+    }
+  },
+  sendSignalingAnswer: (clientId: string, answer: RTCSessionDescriptionInit) =>
+    ipcRenderer.send('signaling-answer', { clientId, answer }),
+  sendSignalingCandidate: (clientId: string, candidate: RTCIceCandidateInit) =>
+    ipcRenderer.send('signaling-candidate', { clientId, candidate }),
+  // --- 结束 ---
+
+  // --- MQTT API ---
+  mqtt: {
+    connect: (config: {
+      brokerUrl: string
+      clientId?: string
+      username?: string
+      password?: string
+      topics?: string[]
+    }) => ipcRenderer.invoke('mqtt-connect', config),
+    disconnect: () => ipcRenderer.invoke('mqtt-disconnect'),
+    publish: (data: {
+      topic: string
+      messageType: string
+      payload: object
+      qos?: 0 | 1 | 2
+      retain?: boolean
+    }) => ipcRenderer.invoke('mqtt-publish', data),
+    publishRaw: (data: {
+      topic: string
+      message: string
+      qos?: 0 | 1 | 2
+      retain?: boolean
+    }) => ipcRenderer.invoke('mqtt-publish-raw', data),
+    subscribe: (topics: string | string[]) => ipcRenderer.invoke('mqtt-subscribe', topics),
+    unsubscribe: (topics: string | string[]) => ipcRenderer.invoke('mqtt-unsubscribe', topics),
+    getStatus: () => ipcRenderer.invoke('mqtt-get-status'),
+    onStatus: (callback: (data: { status: string; connected: boolean }) => void) => {
+      const listener = (
+        _event: IpcRendererEvent,
+        data: { status: string; connected: boolean }
+      ): void => callback(data)
+      ipcRenderer.on('mqtt-status', listener)
+      return () => {
+        ipcRenderer.removeListener('mqtt-status', listener)
+      }
+    },
+    onMessage: (
+      callback: (data: {
+        topic: string
+        messageType: string
+        data: object | string
+        raw: string
+        timestamp: number
+      }) => void
+    ) => {
+      const listener = (
+        _event: IpcRendererEvent,
+        data: {
+          topic: string
+          messageType: string
+          data: object | string
+          raw: string
+          timestamp: number
+        }
+      ): void => callback(data)
+      ipcRenderer.on('mqtt-message', listener)
+      return () => {
+        ipcRenderer.removeListener('mqtt-message', listener)
+      }
+    },
+    // 本地 Broker API
+    startLocalBroker: (port: number) => ipcRenderer.invoke('mqtt-start-local-broker', port),
+    stopLocalBroker: () => ipcRenderer.invoke('mqtt-stop-local-broker'),
+    getLocalBrokerStatus: () => ipcRenderer.invoke('mqtt-get-local-broker-status'),
+    onLocalBrokerStatus: (callback: (data: { status: string; port: number }) => void) => {
+      const listener = (
+        _event: IpcRendererEvent,
+        data: { status: string; port: number }
+      ): void => callback(data)
+      ipcRenderer.on('mqtt-broker-status', listener)
+      return () => {
+        ipcRenderer.removeListener('mqtt-broker-status', listener)
       }
     }
   },

@@ -7,6 +7,11 @@ type RobotStatus = Partial<{
   deployed: boolean
   noAmmo: boolean
   overcharge: number // <--- 修改：超电现在是数值
+  bufferEnergy: number // 缓冲能量 - 每局重置，用完不恢复
+  actualEnergy: number // 超电实际能量 - 根据功率充放电
+  maxBufferEnergy: number // 最大缓冲能量
+  maxActualEnergy: number // 最大超电能量
+  hasCapacitor: boolean // 是否有超级电容
 }>
 
 const props = defineProps({
@@ -22,21 +27,32 @@ const props = defineProps({
   }
 })
 
-// 状态标签定义
-const STATUS_LABELS: Record<string, string> = {
-  aimAssist: '自瞄',
-  gyro: '小陀螺',
-  deployed: '部署',
-  noAmmo: '无弹',
-  overcharge: '超电'
-}
+// 状态标签定义（动态，根据是否有超电调整）
+const STATUS_LABELS = computed<Record<string, string>>(() => {
+  const labels: Record<string, string> = {
+    aimAssist: '自瞄',
+    gyro: '小陀螺',
+    deployed: '部署',
+    noAmmo: '无弹'
+  }
+  // 只有有超级电容的机器人才显示超电状态
+  if (localStatus.hasCapacitor !== false) {
+    labels.overcharge = '超电'
+  }
+  return labels
+})
 
 const defaultStatus = {
   aimAssist: false,
   gyro: false,
   deployed: false,
   noAmmo: false,
-  overcharge: 0 // <--- 修改：默认值为 0
+  overcharge: 0, // <--- 修改：默认值为 0（保留用于向后兼容）
+  bufferEnergy: 60, // 缓冲能量默认 60J
+  actualEnergy: 0, // 超电实际能量默认 0J
+  maxBufferEnergy: 60, // 最大缓冲能量
+  maxActualEnergy: 150, // 最大超电能量
+  hasCapacitor: true // 默认有超级电容
 }
 
 // 内部响应式状态，合并默认值和传入的 props
@@ -51,12 +67,21 @@ watch(
   { deep: true, immediate: true }
 )
 
-const MAX_CAPACITOR_ENERGY = 2000
+// 动态最大值（从 props 获取）
+const maxBufferEnergy = computed(() => localStatus.maxBufferEnergy || 60)
+const maxActualEnergy = computed(() => localStatus.maxActualEnergy || 150)
+const totalMaxEnergy = computed(() => maxBufferEnergy.value + maxActualEnergy.value)
 
-// 计算超电能量条的宽度百分比
-const capacitorWidth = computed(() => {
-  const energy = Math.max(0, Math.min(localStatus.overcharge || 0, MAX_CAPACITOR_ENERGY))
-  return (energy / MAX_CAPACITOR_ENERGY) * 100
+// 计算缓冲能量宽度百分比（相对于总能量条）
+const bufferEnergyWidth = computed(() => {
+  const energy = Math.max(0, Math.min(localStatus.bufferEnergy || 0, maxBufferEnergy.value))
+  return (energy / totalMaxEnergy.value) * 100
+})
+
+// 计算超电实际能量宽度百分比（相对于总能量条）
+const actualEnergyWidth = computed(() => {
+  const energy = Math.max(0, Math.min(localStatus.actualEnergy || 0, maxActualEnergy.value))
+  return (energy / totalMaxEnergy.value) * 100
 })
 
 // 剩余时间相关
@@ -204,12 +229,28 @@ defineExpose({
             <div class="led" :class="{ on: localStatus[key] }"></div>
             <div class="status-name">{{ label }}</div>
           </template>
-          <!-- 超电能量条 -->
+          <!-- 超电能量条 - 双段显示（缓冲能量 + 超电实际能量） -->
           <template v-else>
             <div class="capacitor-bar">
-              <div class="capacitor-fill" :style="{ width: `${capacitorWidth}%` }"></div>
+              <!-- 超电实际能量（橙色，在底层） -->
+              <div
+                class="capacitor-fill actual-energy"
+                :style="{ width: `${bufferEnergyWidth + actualEnergyWidth}%` }"
+              ></div>
+              <!-- 缓冲能量（青色，在上层） -->
+              <div
+                class="capacitor-fill buffer-energy"
+                :style="{ width: `${bufferEnergyWidth}%` }"
+              ></div>
             </div>
-            <div class="status-name">{{ label }} ({{ localStatus.overcharge }}J)</div>
+            <div class="status-name capacitor-label">
+              <span class="buffer-label">缓冲</span>
+              <span class="energy-value buffer-value">{{ localStatus.bufferEnergy || 0 }}</span>
+              <span class="separator">+</span>
+              <span class="actual-label">超电</span>
+              <span class="energy-value actual-value">{{ localStatus.actualEnergy || 0 }}</span>
+              <span class="unit">J</span>
+            </div>
           </template>
         </div>
       </div>
@@ -255,6 +296,8 @@ defineExpose({
     0 4px 12px rgba(0, 0, 0, 0.2);
   border-radius: 14px;
   pointer-events: auto; /* 恢复状态栏本身的鼠标事件 */
+  font-family: var(--font-tech);
+  letter-spacing: 0.5px;
 }
 
 .score-display {
@@ -264,6 +307,8 @@ defineExpose({
   font-size: 16px;
   font-weight: 600;
   white-space: nowrap;
+  font-family: var(--font-tech-display);
+  text-transform: uppercase;
 }
 
 /* 醒目的比分盒子 */
@@ -278,6 +323,7 @@ defineExpose({
   font-weight: 700;
   font-size: 18px;
   transition: all 0.3s ease;
+  font-family: var(--font-tech-display);
 }
 
 .score-box-red {
@@ -343,9 +389,11 @@ defineExpose({
 }
 
 .status-name {
-  font-size: 14px;
-  font-weight: 500;
-  opacity: 0.95;
+  font-size: 15px;
+  font-weight: 600;
+  opacity: 1;
+  font-family: var(--font-tech-cn);
+  letter-spacing: 1px;
 }
 
 /* 新增：超电能量条样式 */
@@ -365,9 +413,66 @@ defineExpose({
   top: 0;
   left: 0;
   height: 100%;
+  transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* 超电实际能量 - 橙色 */
+.capacitor-fill.actual-energy {
   background: linear-gradient(90deg, #f59e0b, #fbbf24);
   box-shadow: 0 0 12px rgba(245, 158, 11, 0.8);
-  transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 1;
+}
+
+/* 缓冲能量 - 青色 */
+.capacitor-fill.buffer-energy {
+  background: linear-gradient(90deg, #06b6d4, #22d3ee);
+  box-shadow: 0 0 12px rgba(6, 182, 212, 0.8);
+  z-index: 2;
+}
+
+/* 能量条标签样式 */
+.capacitor-label {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 13px !important;
+}
+
+.buffer-label {
+  color: #22d3ee;
+  font-weight: 600;
+}
+
+.actual-label {
+  color: #fbbf24;
+  font-weight: 600;
+}
+
+.energy-value {
+  font-family: var(--font-tech-mono);
+  font-weight: 600;
+  min-width: 32px;
+  text-align: center;
+  display: inline-block;
+}
+
+.buffer-value {
+  color: #22d3ee;
+}
+
+.actual-value {
+  color: #fbbf24;
+}
+
+.separator {
+  color: rgba(255, 255, 255, 0.5);
+  font-weight: 400;
+}
+
+.unit {
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 12px;
+  margin-left: 1px;
 }
 
 /* 剩余时间样式 */
@@ -383,11 +488,15 @@ defineExpose({
   font-weight: 600;
   opacity: 0.95;
   animation: timeGlow 2s ease-in-out infinite alternate;
+  font-family: var(--font-tech-display);
+  letter-spacing: 1px;
 }
 
 .time-display-large {
   font-size: 22px;
   font-weight: 700;
+  font-family: var(--font-tech-display);
+  letter-spacing: 2px;
 }
 
 @keyframes timeGlow {

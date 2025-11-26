@@ -1,0 +1,67 @@
+syntax = "proto3";
+
+package sharkclient;
+
+// 机器人状态消息
+message RobotStatus {
+  uint32 robot_id = 1;           // 机器人 ID (1-7)
+  string team = 2;               // 队伍 "red" / "blue"
+  uint32 hp = 3;                 // 血量
+  uint32 max_hp = 4;             // 最大血量
+  float x = 5;                   // X 坐标 (米)
+  float y = 6;                   // Y 坐标 (米)
+  float yaw = 7;                 // 朝向角度 (度)
+  bool is_alive = 8;             // 是否存活
+  uint64 timestamp = 9;          // 时间戳 (毫秒)
+}
+
+// 检测结果消息
+message Detection {
+  float x1 = 1;                  // 边界框左上角 X
+  float y1 = 2;                  // 边界框左上角 Y
+  float x2 = 3;                  // 边界框右下角 X
+  float y2 = 4;                  // 边界框右下角 Y
+  uint32 class_id = 5;           // 类别 ID
+  string class_name = 6;         // 类别名称 (如 "R1", "B3")
+  float confidence = 7;          // 置信度
+  string team = 8;               // 队伍 "red" / "blue" / "neutral"
+}
+
+// 检测结果列表
+message DetectionList {
+  repeated Detection detections = 1;
+  uint32 frame_id = 2;           // 帧 ID
+  uint64 timestamp = 3;          // 时间戳
+  float inference_time = 4;      // 推理时间 (秒)
+}
+
+// 雷达数据消息
+message RadarData {
+  repeated RobotStatus robots = 1;
+  uint64 timestamp = 2;
+  uint32 game_stage = 3;         // 比赛阶段
+  uint32 remaining_time = 4;     // 剩余时间 (秒)
+}
+
+// 控制命令消息
+message ControlCommand {
+  string command_type = 1;       // 命令类型
+  uint32 target_robot_id = 2;    // 目标机器人 ID
+  float param1 = 3;              // 参数1
+  float param2 = 4;              // 参数2
+  string extra = 5;              // 额外数据 (JSON)
+}
+
+// 心跳消息
+message Heartbeat {
+  string client_id = 1;
+  uint64 timestamp = 2;
+  string version = 3;
+}
+
+// 通用消息包装器
+message MessageWrapper {
+  string type = 1;               // 消息类型
+  bytes payload = 2;             // 序列化的消息内容
+  uint64 timestamp = 3;
+}

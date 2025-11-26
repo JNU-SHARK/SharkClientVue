@@ -43,6 +43,7 @@ class PipeClient {
   private frameId = 0
   private pendingResolve: ((result: DetectionResult) => void) | null = null
   private pendingReject: ((error: Error) => void) | null = null
+  private pendingTimeout: NodeJS.Timeout | null = null
   private receiveBuffer = Buffer.alloc(0)
 
   /**
@@ -110,12 +111,16 @@ class PipeClient {
         try {
           const result = JSON.parse(messageData.toString('utf8')) as DetectionResult
           if (this.pendingResolve) {
+            if (this.pendingTimeout) {
+              clearTimeout(this.pendingTimeout)
+              this.pendingTimeout = null
+            }
             this.pendingResolve(result)
             this.pendingResolve = null
             this.pendingReject = null
           }
         } catch (e) {
-          console.error('[SHM-Bridge] Failed to parse result:', e)
+          console.error('[SH-Bridge] Failed to parse result:', e)
         }
       } else {
         break // 等待更多数据
@@ -182,13 +187,15 @@ class PipeClient {
       }
 
       // 超时
-      setTimeout(() => {
+      this.pendingTimeout = setTimeout(() => {
         if (this.pendingReject) {
-          this.pendingReject(new Error('Detection timeout'))
+          const rejector = this.pendingReject
           this.pendingResolve = null
           this.pendingReject = null
+          this.pendingTimeout = null
+          rejector(new Error('Detection timeout'))
         }
-      }, 10000) // <--- 增加到 10 秒
+      }, 2000) // 2秒超时
     })
   }
 
@@ -270,10 +277,7 @@ export function initShmBridge(_mainWindow: BrowserWindow): void {
 
       try {
         const startTime = performance.now()
-        const result = await pipeClient.sendJpegFrame(
-          Buffer.from(data.jpegData),
-          data.config ?? {}
-        )
+        const result = await pipeClient.sendJpegFrame(Buffer.from(data.jpegData), data.config ?? {})
         const totalTime = performance.now() - startTime
 
         return {

@@ -143,7 +143,9 @@
               <button
                 class="action-btn start"
                 :disabled="
-                  pipeStatus === '运行中' || pipeStatus === '正在启动...' || fastapiStatus !== '已停止'
+                  pipeStatus === '运行中' ||
+                  pipeStatus === '正在启动...' ||
+                  fastapiStatus !== '已停止'
                 "
                 @click="handleStartPipeServer"
               >

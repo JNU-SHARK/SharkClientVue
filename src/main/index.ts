@@ -7,6 +7,9 @@ import { readFileSync, writeFileSync, existsSync } from 'fs'
 import yaml from 'js-yaml'
 import { spawn, spawnSync, ChildProcess } from 'child_process'
 import { initShmBridge, cleanupShmBridge, initPipeServerIpc, stopPipeServer } from './shm-bridge'
+import { initUdpBridge, cleanupUdpBridge } from './udp-bridge'
+import { initSignalingServer, cleanupSignalingServer } from './signaling-server'
+import { initMqttService, cleanupMqttService } from './mqtt-service'
 
 // --- 必须在 app.ready 之前注册自定义协议 ---
 protocol.registerSchemesAsPrivileged([
@@ -54,6 +57,42 @@ const appVersion = packageJson.version
 const robotTypes = yaml.load(
   readFileSync(join(__dirname, '../../resources/RoboSelect.yaml'), 'utf8')
 ) as string[]
+
+// --- 新增: 读取机器人配置文件 ---
+interface RobotLevelConfig {
+  maxHealth: number
+  maxPower: number
+  bufferEnergy: number
+  capacitorMax: number
+}
+
+interface RobotTypeConfig {
+  name: string
+  maxLevel: number
+  hasCapacitor: boolean
+  levels: Record<number, RobotLevelConfig>
+}
+
+interface RobotMapping {
+  type: string
+  team: string
+  number: number
+}
+
+interface RobotConfigFile {
+  robotTypes: Record<string, RobotTypeConfig>
+  robotMappings: Record<string, RobotMapping>
+}
+
+let robotConfig: RobotConfigFile | null = null
+try {
+  robotConfig = yaml.load(
+    readFileSync(join(__dirname, '../../resources/RobotConfig.yaml'), 'utf8')
+  ) as RobotConfigFile
+  console.log('[Main] 机器人配置加载成功')
+} catch (error) {
+  console.error('[Main] 机器人配置加载失败:', error)
+}
 // --- 结束 ---
 
 // --- Python 检测服务子进程管理 ---
@@ -387,6 +426,28 @@ function createWindow(): void {
   })
   // --- 结束 ---
 
+  // --- 新增: 响应机器人配置请求 ---
+  ipcMain.handle('get-robot-config', () => {
+    return robotConfig
+  })
+
+  // 根据机器人名称获取配置
+  ipcMain.handle('get-robot-config-by-name', (_event, robotName: string) => {
+    if (!robotConfig) return null
+    
+    const mapping = robotConfig.robotMappings[robotName]
+    if (!mapping) return null
+    
+    const typeConfig = robotConfig.robotTypes[mapping.type]
+    if (!typeConfig) return null
+    
+    return {
+      ...mapping,
+      typeConfig
+    }
+  })
+  // --- 结束 ---
+
   // --- 修改: 边界框数据持久化 IPC ---
   ipcMain.handle('get-boundary-corners', () => {
     const settings = readSettings()
@@ -583,6 +644,9 @@ app.whenReady().then(() => {
   if (mainWindow) {
     initShmBridge(mainWindow)
     initPipeServerIpc(mainWindow) // 初始化 Pipe 服务器管理 IPC
+    initUdpBridge(mainWindow) // 初始化 UDP 图传桥接
+    initSignalingServer(mainWindow) // 初始化 WebRTC 信令服务器
+    initMqttService(mainWindow) // 初始化 MQTT 服务
   }
 
   // --- 启动 Python 检测服务器（已改为手动启动） ---
@@ -630,6 +694,9 @@ app.on('will-quit', () => {
   stopPythonServer() // Ensure cleanup again
   stopPipeServer() // 停止 Pipe 服务器
   cleanupShmBridge() // 清理共享内存桥接
+  cleanupUdpBridge() // 清理 UDP 图传桥接
+  cleanupSignalingServer() // 清理 WebRTC 信令服务器
+  cleanupMqttService() // 清理 MQTT 服务
   globalShortcut.unregisterAll()
 })
 

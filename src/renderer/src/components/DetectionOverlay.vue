@@ -19,6 +19,10 @@ interface Props {
 const props = defineProps<Props>()
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 
+// 性能优化：使用 RAF 节流，避免过度重绘
+let rafId: number | null = null
+let needsRedraw = false
+
 // 队伍颜色映射（优先使用队伍信息）
 const TEAM_COLORS: Record<string, string> = {
   red: '#ff3333', // 红队 - 亮红色
@@ -55,7 +59,7 @@ function updateCanvasSize() {
 
   const rect = canvas.getBoundingClientRect()
   const dpr = window.devicePixelRatio || 1
-  
+
   // 设置 canvas 的实际像素，乘以 DPR
   if (canvas.width !== rect.width * dpr || canvas.height !== rect.height * dpr) {
     canvas.width = rect.width * dpr
@@ -64,24 +68,39 @@ function updateCanvasSize() {
 }
 
 function drawDetections() {
-  const canvas = canvasRef.value
-  if (!canvas) return
+  if (rafId !== null) {
+    // 已有待处理的绘制任务，标记需要重绘
+    needsRedraw = true
+    return
+  }
 
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return
+  rafId = requestAnimationFrame(() => {
+    rafId = null
+    
+    const canvas = canvasRef.value
+    if (!canvas) return
 
-  const { width: canvasWidth, height: canvasHeight } = canvas
-  const dpr = window.devicePixelRatio || 1
-  
-  // 清空画布
-  ctx.clearRect(0, 0, canvasWidth, canvasHeight)
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
 
-  if (!props.enabled || props.detections.length === 0) return
+    const { width: canvasWidth, height: canvasHeight } = canvas
+    const dpr = window.devicePixelRatio || 1
+
+    // 清空画布
+    ctx.clearRect(0, 0, canvasWidth, canvasHeight)
+
+    if (!props.enabled || props.detections.length === 0) {
+      if (needsRedraw) {
+        needsRedraw = false
+        drawDetections()
+      }
+      return
+    }
 
   // 计算缩放比例时，要用 CSS 显示尺寸 (canvasWidth / dpr)
   const displayWidth = canvasWidth / dpr
   const displayHeight = canvasHeight / dpr
-  
+
   const scaleX = displayWidth / props.videoWidth
   const scaleY = displayHeight / props.videoHeight
 
@@ -109,12 +128,12 @@ function drawDetections() {
     // 所有绘制参数（线宽，字体大小等）都要乘以 DPR
     const lineWidth = 2 * dpr
     const cornerLen = Math.min(15 * dpr, boxWidth / 4, boxHeight / 4)
-    
+
     // 绘制边界框
     ctx.strokeStyle = color
     ctx.lineWidth = lineWidth
     ctx.strokeRect(x1, y1, boxWidth, boxHeight)
-    
+
     // 绘制四角
     ctx.lineWidth = lineWidth + 1 * dpr
     ctx.beginPath()
@@ -143,11 +162,18 @@ function drawDetections() {
 
     ctx.fillStyle = color
     ctx.fillRect(x1, y1 - tagHeight, textWidth + padding * 2, tagHeight)
-    
+
     ctx.fillStyle = '#ffffff'
     ctx.fillText(label, x1 + padding, y1 - (tagHeight - fontSize) / 2 - 1 * dpr)
 
     ctx.restore()
+  })
+
+    // 检查是否有待处理的重绘请求
+    if (needsRedraw) {
+      needsRedraw = false
+      drawDetections()
+    }
   })
 }
 
@@ -174,6 +200,12 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  // 清理 RAF
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId)
+    rafId = null
+  }
+  
   window.removeEventListener('resize', updateCanvasSize)
   const canvas = canvasRef.value
   if (canvas) {

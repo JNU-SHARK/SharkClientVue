@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, onActivated, onDeactivated, inject } from 'vue'
-import type Peer from 'simple-peer'
-import SimplePeer from 'simple-peer'
+import { ref, onMounted, onUnmounted, computed, onActivated, onDeactivated, inject, watch } from 'vue'
 import HudPanel from '../components/HudPanel.vue'
 import DetectionOverlay, { type Detection } from '../components/DetectionOverlay.vue'
 import CrosshairSettings, { type CrosshairConfig } from '../components/CrosshairSettings.vue'
@@ -20,10 +18,10 @@ const VIDEO_CONSTRAINTS = {
 } as const
 const MAX_MUZZLE_HEAT = 100
 const RING_RADIUS = 36
-const HEAT_SIMULATION_INTERVAL = 100 // ms
+const HEAT_SIMULATION_INTERVAL = 200 // ms (优化：降低频率减少 CPU 占用)
 
 // 类型定义
-type VideoSource = 'camera' | 'file'
+type VideoSource = 'camera' | 'file' | 'udp'
 type TabType = 'video' | 'network' | 'robot' | 'display'
 type DetectionServerStatus = 'stopped' | 'starting' | 'running' | 'error'
 type TeamType = 'red' | 'blue' | null
@@ -35,19 +33,177 @@ const isSettingsVisible = ref(false)
 const isCrosshairSettingsVisible = ref(false)
 const activeTab = ref<TabType>('video')
 
+// HUD 交互模式：默认 false（控制模式，鼠标用于控制机器人），true 时释放鼠标与 HUD 交互
+const isHudInteractive = ref(false)
+
 // Inject status bar methods from parent
 const statusBarMethods = inject('statusBarMethods', {
   updateScore: (_team: 'red' | 'blue', _increment: number) => {},
   resetScore: () => {}
 })
 
+// 注入全局机器人状态更新方法（与 StatusBar 共享）
+const updateRobotStatus = inject<(updates: Record<string, unknown>) => void>('updateRobotStatus', () => {})
+
 // 网络配置
 const ipAddress = ref('192.168.1.10')
 const serialPort = ref('COM3')
 
+// UDP 图传配置
+type UdpCodecType = 'mjpeg' | 'h264' | 'h265' | 'auto'
+const udpConfig = ref({
+  host: '0.0.0.0', // 监听地址
+  port: 5000, // UDP 端口
+  bufferSize: 65536, // 缓冲区大小 (64KB)
+  codec: 'auto' as UdpCodecType // 编码类型: 'mjpeg' | 'h264' | 'h265' | 'auto'
+})
+const udpStreamStatus = ref<'disconnected' | 'connecting' | 'connected' | 'error'>('disconnected')
+const udpStats = ref({
+  receivedFrames: 0,
+  fps: 0,
+  bitrate: 0,
+  lastFrameTime: 0
+})
+
+// MQTT 配置
+const mqttConfig = ref({
+  brokerUrl: 'mqtt://192.168.1.1:1883',
+  clientId: '',
+  username: '',
+  password: '',
+  topics: ['sharkclient/#']
+})
+const mqttStatus = ref<'disconnected' | 'connecting' | 'connected' | 'error'>('disconnected')
+const mqttMessages = ref<
+  Array<{
+    topic: string
+    messageType: string
+    data: object | string
+    timestamp: number
+  }>
+>([])
+const maxMqttMessages = 50 // 最多保留的消息数量
+
+// MQTT 统计信息
+const mqttStats = ref({
+  messagesSent: 0,
+  messagesReceived: 0,
+  lastMessageTime: 0
+})
+
+// 本地 MQTT Broker
+const useLocalBroker = ref(false)
+const localBrokerPort = ref(1883)
+const localBrokerStatus = ref<'stopped' | 'starting' | 'running' | 'error'>('stopped')
+
 // 机器人配置
 const robotTypes = ref<string[]>([])
 const selectedRobot = ref('')
+
+// --- 新增: 机器人配置系统 ---
+import type { RobotConfigFile, RobotConfigResult, RobotLevelConfig } from '../../../preload/index.d'
+
+const robotConfig = ref<RobotConfigFile | null>(null)
+const currentRobotConfig = ref<RobotConfigResult | null>(null)
+
+// 当前机器人的等级配置（根据选择的机器人和等级动态计算）
+const currentLevelConfig = computed<RobotLevelConfig | null>(() => {
+  if (!currentRobotConfig.value) return null
+  const typeConfig = currentRobotConfig.value.typeConfig
+  return typeConfig.levels[robotLevel.value] || null
+})
+
+// 是否有超级电容
+const hasCapacitor = computed(() => {
+  return currentRobotConfig.value?.typeConfig.hasCapacitor ?? true
+})
+
+// 最大等级
+const maxLevel = computed(() => {
+  return currentRobotConfig.value?.typeConfig.maxLevel ?? 3
+})
+
+// 当机器人选择变化时，加载对应配置
+async function loadRobotConfigByName(robotName: string): Promise<void> {
+  if (!robotName || !window.api?.getRobotConfigByName) return
+  
+  try {
+    const config = await window.api.getRobotConfigByName(robotName)
+    currentRobotConfig.value = config
+    
+    if (config) {
+      console.log('[Dashboard] 加载机器人配置:', robotName, config)
+      
+      // 重置等级到 1（或当前等级如果有效）
+      if (robotLevel.value > config.typeConfig.maxLevel) {
+        robotLevel.value = 1
+      }
+      
+      // 应用配置
+      applyRobotLevelConfig()
+    }
+  } catch (error) {
+    console.warn('[Dashboard] 加载机器人配置失败:', error)
+  }
+}
+
+// 应用当前等级配置
+function applyRobotLevelConfig(): void {
+  const levelConfig = currentLevelConfig.value
+  if (!levelConfig) return
+  
+  // 更新最大血量
+  robotMaxHealth.value = levelConfig.maxHealth
+  if (robotHealth.value > robotMaxHealth.value) {
+    robotHealth.value = robotMaxHealth.value
+  }
+  
+  // 更新超电容量上限
+  if (hasCapacitor.value) {
+    maxCapacitorEnergy.value = levelConfig.capacitorMax
+    if (capacitorEnergy.value > maxCapacitorEnergy.value) {
+      capacitorEnergy.value = maxCapacitorEnergy.value
+    }
+  } else {
+    maxCapacitorEnergy.value = 0
+    capacitorEnergy.value = 0
+  }
+  
+  // 更新缓冲能量
+  bufferEnergy.value = levelConfig.bufferEnergy
+  maxBufferEnergy.value = levelConfig.bufferEnergy
+  
+  // 同步到全局状态（StatusBar 共享）
+  syncToGlobalRobotStatus()
+  
+  console.log('[Dashboard] 应用等级配置:', {
+    level: robotLevel.value,
+    maxHealth: robotMaxHealth.value,
+    maxPower: levelConfig.maxPower,
+    bufferEnergy: levelConfig.bufferEnergy,
+    capacitorMax: levelConfig.capacitorMax,
+    hasCapacitor: hasCapacitor.value
+  })
+}
+
+// 同步本地状态到全局（StatusBar 显示）
+function syncToGlobalRobotStatus(): void {
+  updateRobotStatus({
+    bufferEnergy: bufferEnergy.value,
+    actualEnergy: capacitorEnergy.value,
+    maxBufferEnergy: maxBufferEnergy.value,
+    maxActualEnergy: maxCapacitorEnergy.value,
+    hasCapacitor: hasCapacitor.value
+  })
+}
+
+// 监听机器人选择变化
+watch(selectedRobot, async (newRobot) => {
+  if (newRobot) {
+    await loadRobotConfigByName(newRobot)
+  }
+})
+// --- 结束 ---
 
 // 准星配置
 const crosshairConfig = ref<CrosshairConfig>({
@@ -134,6 +290,7 @@ if (window.api?.pipeServer?.onStatusChanged) {
 
 // 视频状态
 const videoEl = ref<HTMLVideoElement | null>(null)
+const tabsContentEl = ref<HTMLDivElement | null>(null) // 滚动容器 ref
 const videoStatus = ref('按 P 键打开菜单，选择视频源后连接')
 const cameraStatus = ref('未连接')
 const videoSource = ref<VideoSource>('camera')
@@ -143,11 +300,15 @@ const selectedCameraId = ref('')
 const isConnecting = ref(false)
 const wasConnected = ref(false)
 
-// WebRTC 连接
+// WebRTC 分发状态（仅用于网络分发，本地不使用 WebRTC）
 let localStream: MediaStream | null = null
-let peer1: Peer.Instance | null = null
-let peer2: Peer.Instance | null = null
-const ICE_CONFIG: RTCConfiguration = { iceServers: [] }
+const webrtcDistributeEnabled = ref(false)
+const webrtcSignalingStatus = ref<'stopped' | 'starting' | 'running' | 'error'>('stopped')
+const webrtcSignalingAddress = ref('')
+const webrtcConnectedClients = ref(0)
+
+// WebRTC 分发连接管理
+let rtcPeerConnections: Map<string, RTCPeerConnection> = new Map()
 
 /**
  * 浏览并选择视频文件
@@ -533,12 +694,7 @@ async function captureAndDetectViaPipe(): Promise<void> {
     // 使用 GPU 加速编码 + 下采样优化 (与 WebSocket 模式相同)
     const { quality, maxSize, enableDownsample } = encodeConfig.value
     const encodeStart = performance.now()
-    const blob = await smartEncodeCanvasToJpeg(
-      captureCanvas,
-      quality,
-      maxSize,
-      enableDownsample
-    )
+    const blob = await smartEncodeCanvasToJpeg(captureCanvas, quality, maxSize, enableDownsample)
     encodingMethod.value = gpuSupported.value ? 'gpu' : 'cpu'
     const encodeEnd = performance.now()
 
@@ -714,7 +870,7 @@ async function startDetection(): Promise<void> {
           connectDetectionWebSocket()
         }
       }
-      
+
       console.log('[Dashboard] 检测服务启动成功，通信模式:', commMode.value)
     } else {
       detectionServerStatus.value = 'error'
@@ -811,12 +967,7 @@ async function captureAndDetect(): Promise<void> {
 
     // 转换为 JPEG Blob - 使用GPU加速编码 + 下采样优化
     const encodeStart = performance.now()
-    const blob = await smartEncodeCanvasToJpeg(
-      captureCanvas,
-      quality,
-      maxSize,
-      enableDownsample
-    )
+    const blob = await smartEncodeCanvasToJpeg(captureCanvas, quality, maxSize, enableDownsample)
     encodingMethod.value = gpuSupported.value ? 'gpu' : 'cpu'
     const encodeEnd = performance.now()
 
@@ -906,6 +1057,184 @@ async function loadCameraDevices(): Promise<void> {
 // ==================== 枪口热量模拟 ====================
 const muzzleHeat = ref(0)
 let heatTimer: number | null = null
+let simulationTimer: number | null = null // 状态模拟定时器
+
+// 本车状态信息
+const robotHealth = ref(200) // 当前血量
+const robotMaxHealth = ref(200) // 最大血量
+const robotLevel = ref(1) // 车辆等级 (1-maxLevel)
+const remainingAmmo = ref(500) // 剩余发弹量
+const maxAmmo = ref(500) // 最大发弹量
+
+// 功率系统
+const currentPower = ref(35) // 当前实际消耗功率 (W)
+const capacitorEnergy = ref(0) // 超级电容当前能量 (J)
+const maxCapacitorEnergy = ref(150) // 超级电容最大能量 (J)
+
+// 缓冲能量系统（底盘缓冲）
+const bufferEnergy = ref(60) // 当前缓冲能量 (J)
+const maxBufferEnergy = ref(60) // 最大缓冲能量 (J)
+
+/**
+ * 启动状态模拟（血量、功率、能量的随机变化）
+ */
+function startStatusSimulation(): void {
+  if (simulationTimer) return
+  
+  const startTime = performance.now()
+  
+  // 辅助函数：保留一位小数
+  const round1 = (v: number): number => Math.round(v * 10) / 10
+  
+  simulationTimer = window.setInterval(() => {
+    const elapsedSeconds = (performance.now() - startTime) / 1000
+    const maxPower = maxPowerByLevel.value
+    
+    // 模拟功率变化：在功率上限附近波动 (±30%)
+    const basePower = maxPower * 0.8
+    const powerVariation = Math.sin(elapsedSeconds * 0.5) * maxPower * 0.4
+    const randomNoise = (Math.random() - 0.5) * maxPower * 0.2
+    currentPower.value = round1(Math.max(10, Math.min(maxPower * 1.5, basePower + powerVariation + randomNoise)))
+    
+    // 模拟血量变化：缓慢下降，偶尔恢复
+    const healthDecay = Math.random() < 0.1 ? Math.random() * 20 : 0 // 10%几率扣血
+    const healthRegen = Math.random() < 0.02 ? Math.random() * 50 : 0 // 2%几率回血
+    robotHealth.value = round1(Math.max(0, Math.min(robotMaxHealth.value, 
+      robotHealth.value - healthDecay + healthRegen
+    )))
+    
+    // 模拟超电充放电
+    const power = currentPower.value
+    if (hasCapacitor.value) {
+      if (power < maxPower) {
+        // 充电：剩余功率用于充电
+        const chargePower = (maxPower - power) * 0.5
+        capacitorEnergy.value = round1(Math.min(maxCapacitorEnergy.value, 
+          capacitorEnergy.value + chargePower * 0.1
+        ))
+      } else if (power > maxPower) {
+        // 放电：超额功率从超电获取
+        const dischargePower = power - maxPower
+        capacitorEnergy.value = round1(Math.max(0, 
+          capacitorEnergy.value - dischargePower * 0.1
+        ))
+      }
+    }
+    
+    // 模拟缓冲能量消耗（功率超限时消耗）
+    if (power > maxPower && capacitorEnergy.value <= 0) {
+      const overPower = power - maxPower
+      bufferEnergy.value = round1(Math.max(0, bufferEnergy.value - overPower * 0.05))
+    }
+    
+    // 缓冲能量缓慢恢复（仅在功率未超限时）
+    if (power <= maxPower && bufferEnergy.value < maxBufferEnergy.value) {
+      bufferEnergy.value = round1(Math.min(maxBufferEnergy.value, bufferEnergy.value + 1.0))
+    }
+    
+  }, 200) // 优化：从 100ms 降低到 200ms，减少 CPU 占用
+}
+
+/**
+ * 停止状态模拟
+ */
+function stopStatusSimulation(): void {
+  if (simulationTimer) {
+    clearInterval(simulationTimer)
+    simulationTimer = null
+  }
+}
+
+// 监听等级变化
+watch(robotLevel, () => {
+  applyRobotLevelConfig()
+})
+
+// 监听能量变化，同步到全局状态
+watch([bufferEnergy, capacitorEnergy], () => {
+  syncToGlobalRobotStatus()
+})
+
+// 获取当前等级的功率上限（从配置读取）
+const maxPowerByLevel = computed(() => {
+  return currentLevelConfig.value?.maxPower ?? 45
+})
+
+// 超电是否充满
+const isCapacitorFull = computed(() => capacitorEnergy.value >= maxCapacitorEnergy.value)
+
+// 功率状态计算
+const powerStatus = computed(() => {
+  const maxPower = maxPowerByLevel.value
+  const power = currentPower.value
+  const capEnergy = capacitorEnergy.value
+  const maxCap = maxCapacitorEnergy.value
+  
+  if (power <= maxPower) {
+    // 功率未达上限
+    const surplusPower = maxPower - power // 剩余功率用于超电充能
+    const chargingPower = isCapacitorFull.value ? 0 : surplusPower
+    return {
+      mode: 'normal' as const,
+      vehiclePower: power,
+      chargingPower: chargingPower,
+      boostPower: 0,
+      totalPower: power + chargingPower,
+      maxPower: maxPower,
+      capacitorPercent: (capEnergy / maxCap) * 100
+    }
+  } else {
+    // 功率超过上限，超电放电提供额外功率
+    const boostPower = power - maxPower
+    return {
+      mode: 'boost' as const,
+      vehiclePower: maxPower,
+      chargingPower: 0,
+      boostPower: boostPower,
+      totalPower: power,
+      maxPower: maxPower,
+      capacitorPercent: (capEnergy / maxCap) * 100
+    }
+  }
+})
+
+/**
+ * 功率条百分比计算 - 避免重叠问题
+ */
+const vehiclePowerPercent = computed(() => {
+  const maxPower = maxPowerByLevel.value
+  if (maxPower <= 0) return 0
+  return Math.min(100, Math.round(powerStatus.value.vehiclePower / maxPower * 1000) / 10)
+})
+
+const chargingPowerPercent = computed(() => {
+  const maxPower = maxPowerByLevel.value
+  if (maxPower <= 0) return 0
+  // 确保 charging + vehicle 不超过 100%
+  const charging = Math.round(powerStatus.value.chargingPower / maxPower * 1000) / 10
+  return Math.min(charging, 100 - vehiclePowerPercent.value)
+})
+
+const boostPowerPercent = computed(() => {
+  const maxPower = maxPowerByLevel.value
+  if (maxPower <= 0) return 0
+  // boost 显示在 100% 右边，宽度按 50% 缩放显示
+  return Math.round(powerStatus.value.boostPower / maxPower * 500) / 10
+})
+
+/**
+ * 血量百分比 (0-100)
+ */
+const healthPercent = computed(() =>
+  Math.round((robotHealth.value / robotMaxHealth.value) * 100)
+)
+
+/**
+ * 弹药百分比 (0-100)
+ */
+const ammoPercent = computed(() =>
+  Math.round((remainingAmmo.value / maxAmmo.value) * 100)
+)
 
 /**
  * 热量百分比 (0-1)
@@ -974,8 +1303,9 @@ const cameraStatusClass = computed(() => {
 
 const detectionStatusText = computed(() => {
   // 根据通信模式选择正确的服务器状态
-  const serverStatus = commMode.value === 'pipe' ? pipeServerStatus.value : detectionServerStatus.value
-  
+  const serverStatus =
+    commMode.value === 'pipe' ? pipeServerStatus.value : detectionServerStatus.value
+
   if (serverStatus === 'stopped') return '服务未启动'
   if (serverStatus === 'starting') return '服务启动中...'
   if (serverStatus === 'error') return '服务异常'
@@ -985,8 +1315,9 @@ const detectionStatusText = computed(() => {
 
 const detectionStatusClass = computed(() => {
   // 根据通信模式选择正确的服务器状态
-  const serverStatus = commMode.value === 'pipe' ? pipeServerStatus.value : detectionServerStatus.value
-  
+  const serverStatus =
+    commMode.value === 'pipe' ? pipeServerStatus.value : detectionServerStatus.value
+
   if (serverStatus === 'stopped') return 'status-idle'
   if (serverStatus === 'starting') return 'status-loading'
   if (serverStatus === 'error') return 'status-error'
@@ -1049,18 +1380,11 @@ async function getMediaStream(): Promise<MediaStream> {
 }
 
 /**
- * 清理 WebRTC 资源和视频流
+ * 清理视频流和相关资源
  */
 function cleanup(): void {
-  // 销毁 Peer 连接
-  if (peer1) {
-    peer1.destroy()
-    peer1 = null
-  }
-  if (peer2) {
-    peer2.destroy()
-    peer2 = null
-  }
+  // 停止 WebRTC 分发
+  stopWebRTCDistribution()
 
   // 停止所有媒体轨道
   if (localStream) {
@@ -1071,15 +1395,606 @@ function cleanup(): void {
     localStream = null
   }
 
+  // 停止 UDP 视频流
+  stopUdpStream()
+
   // 清空视频元素
   if (videoEl.value) {
     const video = videoEl.value
     video.srcObject = null
     video.src = ''
+    video.poster = ''
   }
 
-  console.log('[Dashboard] WebRTC 资源已清理')
+  console.log('[Dashboard] 视频资源已清理')
 }
+
+// ==================== UDP 图传相关 ====================
+let udpCleanupHandler: (() => void) | null = null
+let udpFpsTimer: number | null = null
+let udpFrameCountForFps = 0
+let udpBytesReceived = 0
+let udpFpsStartTime = 0
+
+// UDP Canvas -> MediaStream (通过 captureStream 创建视频流)
+const udpCanvasEl = ref<HTMLCanvasElement | null>(null)
+let udpCanvasCtx: CanvasRenderingContext2D | null = null
+let udpMediaStream: MediaStream | null = null
+let pendingUdpImage: HTMLImageElement | null = null // 复用 Image 对象减少 GC
+
+// WebCodecs 解码器 (支持 H.264/H.265/MJPEG)
+let videoDecoder: VideoDecoder | null = null
+let videoDecoderConfigured = false
+let pendingVideoChunks: EncodedVideoChunk[] = []
+let currentDecoderCodec: string = ''
+
+// H.264 解码器配置
+const H264_DECODER_CONFIG: VideoDecoderConfig = {
+  codec: 'avc1.42001f', // H.264 Baseline Profile Level 3.1
+  hardwareAcceleration: 'prefer-hardware'
+}
+
+// H.265/HEVC 解码器配置
+const H265_DECODER_CONFIG: VideoDecoderConfig = {
+  codec: 'hev1.1.6.L93.B0', // H.265 Main Profile Level 3.1
+  hardwareAcceleration: 'prefer-hardware'
+}
+
+// 编码类型选项
+const codecOptions = [
+  { value: 'auto', label: '自动检测' },
+  { value: 'mjpeg', label: 'MJPEG' },
+  { value: 'h264', label: 'H.264' },
+  { value: 'h265', label: 'H.265 (HEVC)' }
+]
+
+/**
+ * 处理接收到的帧数据（直接从 IPC 调用）
+ * 架构: UDP → 主进程 → IPC → 渲染器 → WebCodecs/Image → Canvas
+ */
+function processReceivedFrame(
+  data: ArrayBuffer,
+  frameInfo: { type: string; isKeyframe: boolean }
+): void {
+  // 根据编码类型分发到对应解码器
+  const codecType =
+    udpConfig.value.codec === 'auto' ? frameInfo.type || 'jpeg' : udpConfig.value.codec
+
+  if (codecType === 'h264') {
+    decodeH264Frame(data, frameInfo.isKeyframe)
+  } else if (codecType === 'h265') {
+    decodeH265Frame(data, frameInfo.isKeyframe)
+  } else {
+    // MJPEG 或其他，使用 Image API 解码
+    decodeMjpegFrame(data)
+  }
+}
+
+/**
+ * 启动 UDP 视频流接收
+ * 架构: UDP → IPC → WebRTC DataChannel → WebCodecs → Canvas → MediaStream
+ */
+async function startUdpStream(): Promise<void> {
+  if (!window.api?.udpStream) {
+    console.error('[UDP] UDP API 不可用')
+    videoStatus.value = 'UDP 功能不可用'
+    return
+  }
+
+  if (!udpCanvasEl.value || !videoEl.value) {
+    console.error('[UDP] Canvas 或 Video 元素未找到')
+    videoStatus.value = 'UI 元素未就绪'
+    return
+  }
+
+  try {
+    udpStreamStatus.value = 'connecting'
+    videoStatus.value = '正在初始化解码器...'
+
+    // 1. 初始化 Canvas 上下文
+    udpCanvasCtx = udpCanvasEl.value.getContext('2d', {
+      alpha: false,
+      desynchronized: true // 降低延迟
+    })
+    if (!udpCanvasCtx) {
+      throw new Error('无法创建 Canvas 2D 上下文')
+    }
+
+    // 2. 初始化 WebCodecs 解码器（H.264/H.265）
+    await initVideoDecoder(udpConfig.value.codec)
+
+    // 3. 预创建 Image 对象（用于 MJPEG 解码）
+    pendingUdpImage = new Image()
+
+    videoStatus.value = '正在启动 UDP 接收...'
+
+    // 4. 启动 UDP 服务器
+    const result = await window.api.udpStream.start({
+      host: udpConfig.value.host,
+      port: udpConfig.value.port,
+      bufferSize: udpConfig.value.bufferSize,
+      codec: udpConfig.value.codec
+    })
+
+    if (result.success) {
+      udpStreamStatus.value = 'connected'
+      const codecLabel = codecOptions.find((c) => c.value === udpConfig.value.codec)?.label || ''
+      cameraStatus.value = `UDP [${codecLabel}] (${udpConfig.value.port})`
+      videoStatus.value = '等待首帧...'
+      wasConnected.value = true
+
+      // 重置统计
+      udpStats.value = {
+        receivedFrames: 0,
+        fps: 0,
+        bitrate: 0,
+        lastFrameTime: Date.now()
+      }
+      udpFrameCountForFps = 0
+      udpBytesReceived = 0
+      udpFpsStartTime = performance.now()
+
+      // 5. 监听 IPC 帧数据，直接送入 WebCodecs 解码
+      if (window.api.udpStream.onFrame) {
+        udpCleanupHandler = window.api.udpStream.onFrame(
+          (frameData: { data: ArrayBuffer; info: { type: string; isKeyframe: boolean } }) => {
+            // 更新统计
+            udpStats.value.receivedFrames++
+            udpStats.value.lastFrameTime = Date.now()
+            udpFrameCountForFps++
+            udpBytesReceived += frameData.data.byteLength
+
+            // 直接处理帧数据（IPC → WebCodecs → Canvas）
+            processReceivedFrame(frameData.data, frameData.info)
+          }
+        )
+      }
+
+      // 启动 FPS 计算定时器
+      udpFpsTimer = window.setInterval(() => {
+        const now = performance.now()
+        const elapsed = (now - udpFpsStartTime) / 1000
+        if (elapsed > 0) {
+          udpStats.value.fps = Math.round(udpFrameCountForFps / elapsed)
+          udpStats.value.bitrate = Math.round((udpBytesReceived * 8) / elapsed)
+        }
+        udpFrameCountForFps = 0
+        udpBytesReceived = 0
+        udpFpsStartTime = now
+      }, 1000)
+
+      console.log('[UDP] WebRTC + WebCodecs 视频流管道已启动')
+    } else {
+      udpStreamStatus.value = 'error'
+      videoStatus.value = `UDP 启动失败: ${result.error || '未知错误'}`
+      console.error('[UDP] 启动失败:', result.error)
+    }
+  } catch (error) {
+    udpStreamStatus.value = 'error'
+    videoStatus.value = `UDP 错误: ${error instanceof Error ? error.message : '未知错误'}`
+    console.error('[UDP] 启动异常:', error)
+  }
+}
+
+/**
+ * 停止 UDP 视频流接收
+ */
+async function stopUdpStream(): Promise<void> {
+  if (udpFpsTimer) {
+    clearInterval(udpFpsTimer)
+    udpFpsTimer = null
+  }
+
+  if (udpCleanupHandler) {
+    udpCleanupHandler()
+    udpCleanupHandler = null
+  }
+
+  if (window.api?.udpStream) {
+    try {
+      await window.api.udpStream.stop()
+    } catch (error) {
+      console.error('[UDP] 停止失败:', error)
+    }
+  }
+
+  // 释放 MediaStream 资源
+  if (udpMediaStream) {
+    udpMediaStream.getTracks().forEach((track) => track.stop())
+    udpMediaStream = null
+  }
+
+  // 清理 WebCodecs 解码器
+  if (videoDecoder) {
+    try {
+      videoDecoder.close()
+    } catch (e) {
+      console.warn('[UDP] 关闭解码器失败:', e)
+    }
+    videoDecoder = null
+    videoDecoderConfigured = false
+    pendingVideoChunks = []
+    currentDecoderCodec = ''
+  }
+
+  // 清理 Canvas 上下文和 Image 对象
+  udpCanvasCtx = null
+  pendingUdpImage = null
+
+  // 清除 video 的 srcObject
+  if (videoEl.value) {
+    videoEl.value.srcObject = null
+  }
+
+  udpStreamStatus.value = 'disconnected'
+  cameraStatus.value = '未连接'
+  console.log('[UDP] 视频流接收已停止')
+}
+
+/**
+ * 连接 MQTT 服务器
+ */
+async function connectMqtt(): Promise<void> {
+  if (!window.api?.mqtt) {
+    console.error('[MQTT] API 不可用')
+    return
+  }
+
+  try {
+    mqttStatus.value = 'connecting'
+
+    // 如果使用本地 Broker，自动使用本地地址
+    const brokerUrl = useLocalBroker.value
+      ? `mqtt://127.0.0.1:${localBrokerPort.value}`
+      : mqttConfig.value.brokerUrl
+
+    console.log('[MQTT] 正在连接:', brokerUrl)
+
+    const result = await window.api.mqtt.connect({
+      brokerUrl,
+      clientId: mqttConfig.value.clientId || undefined,
+      username: mqttConfig.value.username || undefined,
+      password: mqttConfig.value.password || undefined,
+      topics: mqttConfig.value.topics
+    })
+
+    if (result.success) {
+      mqttStatus.value = 'connected'
+      console.log('[MQTT] 连接成功')
+    } else {
+      mqttStatus.value = 'error'
+      console.error('[MQTT] 连接失败:', result.error)
+    }
+  } catch (error) {
+    mqttStatus.value = 'error'
+    console.error('[MQTT] 连接错误:', error)
+  }
+}
+
+/**
+ * 断开 MQTT 连接
+ */
+async function disconnectMqtt(): Promise<void> {
+  if (!window.api?.mqtt) {
+    return
+  }
+
+  try {
+    await window.api.mqtt.disconnect()
+    mqttStatus.value = 'disconnected'
+    console.log('[MQTT] 已断开连接')
+  } catch (error) {
+    console.error('[MQTT] 断开失败:', error)
+  }
+}
+
+/**
+ * 启动本地 MQTT Broker
+ */
+async function startLocalBroker(): Promise<void> {
+  if (!window.api?.mqtt?.startLocalBroker) {
+    console.error('[Local Broker] API 不可用')
+    return
+  }
+
+  try {
+    localBrokerStatus.value = 'starting'
+    console.log('[Local Broker] 正在启动，端口:', localBrokerPort.value)
+
+    const result = await window.api.mqtt.startLocalBroker(localBrokerPort.value)
+
+    if (result.success) {
+      localBrokerStatus.value = 'running'
+      console.log('[Local Broker] 启动成功')
+
+      // 如果勾选了使用本地 Broker，自动更新连接地址
+      if (useLocalBroker.value) {
+        mqttConfig.value.brokerUrl = `mqtt://127.0.0.1:${localBrokerPort.value}`
+      }
+    } else {
+      localBrokerStatus.value = 'error'
+      console.error('[Local Broker] 启动失败:', result.error)
+    }
+  } catch (error) {
+    localBrokerStatus.value = 'error'
+    console.error('[Local Broker] 启动错误:', error)
+  }
+}
+
+/**
+ * 停止本地 MQTT Broker
+ */
+async function stopLocalBroker(): Promise<void> {
+  if (!window.api?.mqtt?.stopLocalBroker) {
+    return
+  }
+
+  try {
+    // 先断开 MQTT 客户端连接
+    if (mqttStatus.value === 'connected') {
+      await disconnectMqtt()
+    }
+
+    await window.api.mqtt.stopLocalBroker()
+    localBrokerStatus.value = 'stopped'
+    console.log('[Local Broker] 已停止')
+  } catch (error) {
+    console.error('[Local Broker] 停止失败:', error)
+  }
+}
+
+/**
+ * 切换本地 Broker 开关
+ */
+async function toggleLocalBroker(): Promise<void> {
+  if (useLocalBroker.value) {
+    // 开启本地 Broker
+    await startLocalBroker()
+  } else {
+    // 关闭本地 Broker
+    await stopLocalBroker()
+  }
+}
+
+/**
+ * 初始化 WebCodecs 视频解码器
+ * 根据设置界面选择的编码类型初始化对应解码器
+ */
+async function initVideoDecoder(codecType: string): Promise<void> {
+  if (!('VideoDecoder' in window)) {
+    console.warn('[WebCodecs] 不支持，将使用 MJPEG 软解码')
+    return
+  }
+
+  // MJPEG 不需要 WebCodecs 解码器
+  if (codecType === 'mjpeg') {
+    console.log('[WebCodecs] MJPEG 模式，使用 Image API 解码')
+    return
+  }
+
+  try {
+    let config: VideoDecoderConfig
+
+    if (codecType === 'h265') {
+      config = H265_DECODER_CONFIG
+    } else {
+      // 默认 H.264（包括 auto 模式）
+      config = H264_DECODER_CONFIG
+    }
+
+    // 检查解码器支持
+    const support = await VideoDecoder.isConfigSupported(config)
+    if (!support.supported) {
+      console.warn(`[WebCodecs] ${codecType} 解码器不支持:`, config.codec)
+      return
+    }
+
+    // 创建解码器
+    videoDecoder = new VideoDecoder({
+      output: (frame: VideoFrame) => {
+        renderDecodedFrame(frame)
+      },
+      error: (e: DOMException) => {
+        console.error(`[WebCodecs] ${codecType} 解码错误:`, e.message)
+        videoDecoderConfigured = false
+      }
+    })
+
+    currentDecoderCodec = codecType
+    console.log(`[WebCodecs] ${codecType} 解码器已创建，等待关键帧配置...`)
+  } catch (error) {
+    console.error('[WebCodecs] 创建解码器失败:', error)
+  }
+}
+
+/**
+ * 渲染解码后的视频帧到 Canvas
+ */
+function renderDecodedFrame(frame: VideoFrame): void {
+  if (!udpCanvasEl.value || !udpCanvasCtx || !videoEl.value) {
+    frame.close()
+    return
+  }
+
+  const canvas = udpCanvasEl.value
+  const ctx = udpCanvasCtx
+  const video = videoEl.value
+
+  // 调整 Canvas 尺寸
+  if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
+    canvas.width = frame.displayWidth
+    canvas.height = frame.displayHeight
+    videoSize.value = { width: frame.displayWidth, height: frame.displayHeight }
+
+    // 创建 MediaStream
+    if (!udpMediaStream) {
+      udpMediaStream = canvas.captureStream(0)
+      video.srcObject = udpMediaStream
+      video.src = ''
+      video.poster = ''
+      video.play().catch((e) => console.warn('[UDP] video.play() 失败:', e))
+      videoStatus.value = ''
+      console.log(
+        `[WebCodecs] ${currentDecoderCodec} MediaStream 已创建，尺寸:`,
+        frame.displayWidth,
+        'x',
+        frame.displayHeight
+      )
+    }
+  }
+
+  // 绘制解码帧到 Canvas
+  ctx.drawImage(frame, 0, 0)
+
+  // 手动触发帧捕获
+  const track = udpMediaStream?.getVideoTracks()[0] as MediaStreamTrack & {
+    requestFrame?: () => void
+  }
+  if (track?.requestFrame) {
+    track.requestFrame()
+  }
+
+  // 释放帧资源
+  frame.close()
+}
+
+/**
+ * H.264 帧解码
+ */
+function decodeH264Frame(data: ArrayBuffer, isKeyframe: boolean): void {
+  if (!videoDecoder) {
+    console.warn('[WebCodecs] H.264 解码器未就绪')
+    return
+  }
+
+  try {
+    // 首个关键帧时配置解码器
+    if (!videoDecoderConfigured && isKeyframe) {
+      videoDecoder.configure(H264_DECODER_CONFIG)
+      videoDecoderConfigured = true
+      console.log('[WebCodecs] H.264 解码器已配置')
+
+      // 处理等待中的帧
+      for (const chunk of pendingVideoChunks) {
+        videoDecoder.decode(chunk)
+      }
+      pendingVideoChunks = []
+    }
+
+    // 创建编码视频块
+    const chunk = new EncodedVideoChunk({
+      type: isKeyframe ? 'key' : 'delta',
+      timestamp: performance.now() * 1000,
+      data
+    })
+
+    if (videoDecoderConfigured) {
+      videoDecoder.decode(chunk)
+    } else {
+      // 等待关键帧
+      if (pendingVideoChunks.length < 30) {
+        pendingVideoChunks.push(chunk)
+      }
+    }
+  } catch (error) {
+    console.error('[WebCodecs] H.264 帧解码失败:', error)
+  }
+}
+
+/**
+ * H.265/HEVC 帧解码
+ */
+function decodeH265Frame(data: ArrayBuffer, isKeyframe: boolean): void {
+  if (!videoDecoder) {
+    console.warn('[WebCodecs] H.265 解码器未就绪')
+    return
+  }
+
+  try {
+    // 首个关键帧时配置解码器
+    if (!videoDecoderConfigured && isKeyframe) {
+      videoDecoder.configure(H265_DECODER_CONFIG)
+      videoDecoderConfigured = true
+      console.log('[WebCodecs] H.265 解码器已配置')
+
+      // 处理等待中的帧
+      for (const chunk of pendingVideoChunks) {
+        videoDecoder.decode(chunk)
+      }
+      pendingVideoChunks = []
+    }
+
+    // 创建编码视频块
+    const chunk = new EncodedVideoChunk({
+      type: isKeyframe ? 'key' : 'delta',
+      timestamp: performance.now() * 1000,
+      data
+    })
+
+    if (videoDecoderConfigured) {
+      videoDecoder.decode(chunk)
+    } else {
+      if (pendingVideoChunks.length < 30) {
+        pendingVideoChunks.push(chunk)
+      }
+    }
+  } catch (error) {
+    console.error('[WebCodecs] H.265 帧解码失败:', error)
+  }
+}
+
+/**
+ * MJPEG 帧解码（使用 Image API）
+ */
+function decodeMjpegFrame(frameData: ArrayBuffer): void {
+  if (!pendingUdpImage || !udpCanvasEl.value || !udpCanvasCtx || !videoEl.value) return
+
+  const blob = new Blob([frameData], { type: 'image/jpeg' })
+  const url = URL.createObjectURL(blob)
+
+  const img = pendingUdpImage
+  const canvas = udpCanvasEl.value
+  const ctx = udpCanvasCtx
+  const video = videoEl.value
+
+  img.onload = () => {
+    if (canvas.width !== img.width || canvas.height !== img.height) {
+      canvas.width = img.width
+      canvas.height = img.height
+      videoSize.value = { width: img.width, height: img.height }
+
+      if (!udpMediaStream) {
+        udpMediaStream = canvas.captureStream(0)
+        video.srcObject = udpMediaStream
+        video.src = ''
+        video.poster = ''
+        video.play().catch((e) => console.warn('[UDP] video.play() 失败:', e))
+        videoStatus.value = ''
+        console.log('[MJPEG] MediaStream 已创建，尺寸:', img.width, 'x', img.height)
+      }
+    }
+
+    ctx.drawImage(img, 0, 0)
+
+    const track = udpMediaStream?.getVideoTracks()[0] as MediaStreamTrack & {
+      requestFrame?: () => void
+    }
+    if (track?.requestFrame) {
+      track.requestFrame()
+    }
+
+    URL.revokeObjectURL(url)
+  }
+
+  img.onerror = () => {
+    URL.revokeObjectURL(url)
+    console.warn('[MJPEG] 无效的帧数据')
+  }
+
+  img.src = url
+}
+
+// ==================== 结束 UDP 图传相关 ====================
 
 /**
  * 启动视频文件播放
@@ -1089,12 +2004,7 @@ async function startVideoFile(): Promise<void> {
     throw new Error('Video 元素未找到')
   }
 
-  // 清理旧的 WebRTC 连接
-  if (peer1) peer1.destroy()
-  if (peer2) peer2.destroy()
-  peer1 = null
-  peer2 = null
-
+  // 清理旧的视频流
   if (localStream) {
     localStream.getTracks().forEach((t) => t.stop())
     localStream = null
@@ -1136,7 +2046,7 @@ async function startVideoFile(): Promise<void> {
 }
 
 /**
- * 连接视频源（摄像头或文件）
+ * 连接视频源（摄像头、文件或UDP）
  */
 async function connect(): Promise<void> {
   if (isConnecting.value) {
@@ -1154,6 +2064,11 @@ async function connect(): Promise<void> {
         return
       }
 
+      if (videoSource.value === 'udp') {
+        await startUdpStream()
+        return
+      }
+
       // 摄像头模式：使用 WebRTC
       await connectCamera()
     } catch (error) {
@@ -1168,7 +2083,8 @@ async function connect(): Promise<void> {
 }
 
 /**
- * 连接摄像头（WebRTC 模式）
+ * 连接摄像头（直连模式）
+ * 直接将 MediaStream 播放到 video 元素，无 WebRTC 本地回环开销
  */
 async function connectCamera(): Promise<void> {
   cleanup()
@@ -1181,53 +2097,96 @@ async function connectCamera(): Promise<void> {
   localStream = await getMediaStream()
   console.log('[Dashboard] 摄像头流获取成功, tracks:', localStream.getTracks().length)
 
-  videoStatus.value = '建立 WebRTC 连接...'
+  // 直接将摄像头流播放到 video 元素（不使用 WebRTC 本地回环）
+  if (videoEl.value) {
+    videoEl.value.srcObject = localStream
+    videoStatus.value = ''
+    cameraStatus.value = '摄像头 (直连)'
+    wasConnected.value = true
+    console.log('[Dashboard] 摄像头直连成功')
 
-  // 创建本地 Peer 连接（回环模式）
-  peer1 = new SimplePeer({
-    initiator: true,
-    stream: localStream,
-    config: ICE_CONFIG,
-    trickle: false
-  })
-
-  peer2 = new SimplePeer({
-    config: ICE_CONFIG,
-    trickle: false
-  })
-
-  // 信号交换
-  peer1.on('signal', (data: SimplePeer.SignalData) => {
-    console.log('[Dashboard] Peer1 -> Peer2 信号')
-    peer2!.signal(data)
-  })
-
-  peer2.on('signal', (data: SimplePeer.SignalData) => {
-    console.log('[Dashboard] Peer2 -> Peer1 信号')
-    peer1!.signal(data)
-  })
-
-  // 接收远程流
-  peer2.on('stream', (remoteStream: MediaStream) => {
-    console.log('[Dashboard] Peer2 接收到流, tracks:', remoteStream.getTracks().length)
-    if (videoEl.value) {
-      videoEl.value.srcObject = remoteStream
-      videoStatus.value = ''
-      cameraStatus.value = '摄像头 WebRTC'
-      wasConnected.value = true
+    // 如果启用了 WebRTC 分发，则启动分发（仅用于远程客户端）
+    if (webrtcDistributeEnabled.value && webrtcSignalingStatus.value !== 'running') {
+      await startWebRTCDistribution()
     }
-  })
+  }
+}
 
-  // 错误处理
-  peer1.on('error', (err: Error) => {
-    console.error('[Dashboard] Peer1 错误:', err)
-    videoStatus.value = `Peer1 错误: ${err.message}`
-  })
+// ==================== WebRTC 网络分发 ====================
+/**
+ * 启动 WebRTC 网络分发
+ * 创建信令服务器，允许其他设备连接观看视频流
+ */
+async function startWebRTCDistribution(): Promise<void> {
+  try {
+    webrtcSignalingStatus.value = 'starting'
 
-  peer2.on('error', (err: Error) => {
-    console.error('[Dashboard] Peer2 错误:', err)
-    videoStatus.value = `Peer2 错误: ${err.message}`
+    // 通过 IPC 启动信令服务器
+    const result = await window.api?.startSignalingServer?.()
+    if (result?.success) {
+      webrtcSignalingStatus.value = 'running'
+      webrtcSignalingAddress.value = result.address || ''
+      console.log('[WebRTC分发] 信令服务器已启动:', webrtcSignalingAddress.value)
+    } else {
+      webrtcSignalingStatus.value = 'error'
+      console.error('[WebRTC分发] 启动失败:', result?.error)
+    }
+  } catch (error) {
+    webrtcSignalingStatus.value = 'error'
+    console.error('[WebRTC分发] 启动异常:', error)
+  }
+}
+
+/**
+ * 停止 WebRTC 网络分发
+ */
+async function stopWebRTCDistribution(): Promise<void> {
+  // 关闭所有对等连接
+  rtcPeerConnections.forEach((pc, clientId) => {
+    console.log('[WebRTC分发] 关闭客户端连接:', clientId)
+    pc.close()
   })
+  rtcPeerConnections.clear()
+  webrtcConnectedClients.value = 0
+
+  // 停止信令服务器
+  if (webrtcSignalingStatus.value === 'running') {
+    try {
+      await window.api?.stopSignalingServer?.()
+    } catch (e) {
+      console.warn('[WebRTC分发] 停止信令服务器失败:', e)
+    }
+  }
+
+  webrtcSignalingStatus.value = 'stopped'
+  webrtcSignalingAddress.value = ''
+  console.log('[WebRTC分发] 已停止')
+}
+
+/**
+ * 切换 WebRTC 分发开关
+ */
+async function toggleWebRTCDistribution(): Promise<void> {
+  if (webrtcDistributeEnabled.value) {
+    // 启用时立即启动信令服务器
+    await startWebRTCDistribution()
+  } else {
+    await stopWebRTCDistribution()
+  }
+}
+
+/**
+ * 复制信令服务器地址到剪贴板
+ */
+async function copySignalingAddress(): Promise<void> {
+  if (!webrtcSignalingAddress.value) return
+
+  try {
+    await navigator.clipboard.writeText(webrtcSignalingAddress.value)
+    console.log('[WebRTC分发] 地址已复制:', webrtcSignalingAddress.value)
+  } catch (error) {
+    console.error('[WebRTC分发] 复制失败:', error)
+  }
 }
 
 // ==================== 键盘事件 ====================
@@ -1239,7 +2198,14 @@ function handleKeyDown(event: KeyboardEvent): void {
 
   switch (key) {
     case 'p':
+      // 切换设置菜单（HUD 编辑模式独立控制，不随菜单关闭）
       isSettingsVisible.value = !isSettingsVisible.value
+      break
+    case 'escape':
+      // ESC 退出 HUD 编辑模式
+      if (isHudInteractive.value) {
+        isHudInteractive.value = false
+      }
       break
     case 'd':
       toggleDetection()
@@ -1318,6 +2284,12 @@ const robotOptions = computed<SelectOption[]>(() => {
 })
 
 // ==================== 生命周期钩子 ====================
+// UDP 错误监听清理函数
+let udpErrorCleanup: (() => void) | null = null
+let mqttStatusCleanup: (() => void) | null = null
+let mqttMessageCleanup: (() => void) | null = null
+let mqttBrokerStatusCleanup: (() => void) | null = null
+
 onMounted(async () => {
   console.log('[Dashboard] 组件已挂载')
 
@@ -1346,8 +2318,87 @@ onMounted(async () => {
         console.log('[Dashboard] Pipe 服务器运行中')
       }
     }
+
+    // 检查 UDP 流状态
+    if (window.api?.udpStream) {
+      const udpStatus = await window.api.udpStream.getStatus()
+      if (udpStatus.running) {
+        udpStreamStatus.value = 'connected'
+        console.log('[Dashboard] UDP 流服务运行中')
+      }
+    }
   } catch (error) {
     console.warn('[Dashboard] 获取服务器状态失败:', error)
+  }
+
+  // 监听 UDP 错误
+  if (window.api?.udpStream?.onError) {
+    udpErrorCleanup = window.api.udpStream.onError((error: string) => {
+      console.error('[UDP] 错误:', error)
+      udpStreamStatus.value = 'error'
+      videoStatus.value = `UDP 错误: ${error}`
+    })
+  }
+
+  // 监听 MQTT 状态变化
+  if (window.api?.mqtt?.onStatus) {
+    mqttStatusCleanup = window.api.mqtt.onStatus((data: { status: string; connected: boolean }) => {
+      console.log('[MQTT] 状态变化:', data.status)
+      mqttStatus.value = data.status as 'disconnected' | 'connecting' | 'connected' | 'error'
+    })
+  }
+
+  // 监听 MQTT 消息
+  if (window.api?.mqtt?.onMessage) {
+    mqttMessageCleanup = window.api.mqtt.onMessage(
+      (data: { topic: string; messageType: string; data: object | string; raw: string; timestamp: number }) => {
+        console.log('[MQTT] 收到消息:', data.topic, data.data)
+        mqttStats.value.messagesReceived++
+        mqttStats.value.lastMessageTime = Date.now()
+        // 存储消息（限制数量）
+        mqttMessages.value.unshift({
+          topic: data.topic,
+          messageType: data.messageType,
+          data: data.data,
+          timestamp: data.timestamp
+        })
+        if (mqttMessages.value.length > maxMqttMessages) {
+          mqttMessages.value.pop()
+        }
+      }
+    )
+  }
+
+  // 获取 MQTT 初始状态
+  if (window.api?.mqtt?.getStatus) {
+    try {
+      const status = await window.api.mqtt.getStatus()
+      mqttStatus.value = status.status as 'disconnected' | 'connecting' | 'connected' | 'error'
+    } catch (error) {
+      console.warn('[Dashboard] 获取 MQTT 状态失败:', error)
+    }
+  }
+
+  // 监听本地 Broker 状态变化
+  if (window.api?.mqtt?.onLocalBrokerStatus) {
+    mqttBrokerStatusCleanup = window.api.mqtt.onLocalBrokerStatus(
+      (data: { status: string; port: number }) => {
+        console.log('[Local Broker] 状态变化:', data)
+        localBrokerStatus.value = data.status as 'stopped' | 'starting' | 'running' | 'error'
+        localBrokerPort.value = data.port
+      }
+    )
+  }
+
+  // 获取本地 Broker 初始状态
+  if (window.api?.mqtt?.getLocalBrokerStatus) {
+    try {
+      const brokerState = await window.api.mqtt.getLocalBrokerStatus()
+      localBrokerStatus.value = brokerState.status as 'stopped' | 'starting' | 'running' | 'error'
+      localBrokerPort.value = brokerState.port
+    } catch (error) {
+      console.warn('[Dashboard] 获取本地 Broker 状态失败:', error)
+    }
   }
 
   // 注册全局快捷键
@@ -1356,13 +2407,25 @@ onMounted(async () => {
   // 加载摄像头设备列表
   await loadCameraDevices()
 
-  // 加载机器人类型配置
+  // 加载机器人配置文件
+  try {
+    if (window.api?.getRobotConfig) {
+      robotConfig.value = await window.api.getRobotConfig()
+      console.log('[Dashboard] 机器人配置加载成功:', robotConfig.value)
+    }
+  } catch (error) {
+    console.warn('[Dashboard] 无法加载机器人配置:', error)
+  }
+
+  // 加载机器人类型列表
   try {
     if (window.api?.getRobotTypes) {
       robotTypes.value = await window.api.getRobotTypes()
       if (robotTypes.value.length > 0) {
         selectedRobot.value = robotTypes.value[0]
         console.log('[Dashboard] 默认选择机器人:', selectedRobot.value)
+        // 加载选中机器人的配置
+        await loadRobotConfigByName(selectedRobot.value)
       }
     }
   } catch (error) {
@@ -1372,6 +2435,26 @@ onMounted(async () => {
 
 onUnmounted(() => {
   console.log('[Dashboard] 组件卸载中...')
+
+  // 清理 UDP 错误监听
+  if (udpErrorCleanup) {
+    udpErrorCleanup()
+    udpErrorCleanup = null
+  }
+
+  // 清理 MQTT 监听
+  if (mqttStatusCleanup) {
+    mqttStatusCleanup()
+    mqttStatusCleanup = null
+  }
+  if (mqttMessageCleanup) {
+    mqttMessageCleanup()
+    mqttMessageCleanup = null
+  }
+  if (mqttBrokerStatusCleanup) {
+    mqttBrokerStatusCleanup()
+    mqttBrokerStatusCleanup = null
+  }
 
   // 移除事件监听
   window.removeEventListener('keydown', handleKeyDown)
@@ -1387,6 +2470,9 @@ onActivated(() => {
 
   // 启动热量模拟
   startHeatSimulation()
+  
+  // 启动状态模拟
+  startStatusSimulation()
 
   // 自动重连（如果之前已连接）
   if (wasConnected.value) {
@@ -1401,6 +2487,7 @@ onDeactivated(() => {
   // 清理资源（保留 wasConnected 状态）
   cleanup()
   stopHeatSimulation()
+  stopStatusSimulation()
 })
 </script>
 
@@ -1408,6 +2495,9 @@ onDeactivated(() => {
   <div class="dashboard-root">
     <main class="video-stream-area">
       <video ref="videoEl" class="video-stream" autoplay playsinline muted></video>
+
+      <!-- UDP 图传帧渲染 Canvas（不可见，用于 captureStream） -->
+      <canvas ref="udpCanvasEl" class="udp-canvas-hidden" aria-hidden="true"></canvas>
 
       <!-- 目标检测覆盖层 -->
       <DetectionOverlay
@@ -1496,7 +2586,9 @@ onDeactivated(() => {
       </div>
     </main>
 
-    <HudPanel
+    <!-- HUD 层：默认不可交互（控制模式），在设置菜单中开启编辑模式 -->
+    <div class="hud-layer" :class="{ interactive: isHudInteractive }">
+      <HudPanel
       title="模块状态"
       :team="selectedTeam"
       :initial-style="{ bottom: '26px', left: '28px', width: '320px' }"
@@ -1539,15 +2631,8 @@ onDeactivated(() => {
           </div>
           <div class="status-row status-detail">
             <span>├ 编码方式:</span>
-            <span
-              class="value"
-              :class="encodingMethod === 'gpu' ? 'text-success' : 'text-warning'"
-            >
-              {{
-                encodingMethod === 'gpu'
-                  ? 'GPU加速'
-                  : 'CPU编码'
-              }}
+            <span class="value" :class="encodingMethod === 'gpu' ? 'text-success' : 'text-warning'">
+              {{ encodingMethod === 'gpu' ? 'GPU加速' : 'CPU编码' }}
               {{ commMode === 'pipe' ? ' (Pipe)' : '' }}
             </span>
           </div>
@@ -1574,19 +2659,187 @@ onDeactivated(() => {
     </HudPanel>
 
     <HudPanel
-      title="队伍血量"
+      title="本车状态"
       :team="selectedTeam"
-      :initial-style="{ bottom: '26px', right: '28px', width: '320px' }"
+      :initial-style="{ bottom: '26px', right: '28px', width: '280px' }"
     >
-      <div class="small-body">
-        <div class="hp-row">
-          <span class="hp-label">红队A:</span><span class="hp-value">88%</span>
+      <div class="robot-status-body">
+        <!-- 血量显示 -->
+        <div class="status-row health-row">
+          <div class="status-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
+            </svg>
+          </div>
+          <div class="status-content">
+            <div class="status-header">
+              <span class="status-label">血量</span>
+              <span class="status-value" :class="{ critical: healthPercent < 30, warning: healthPercent < 50 && healthPercent >= 30 }">
+                {{ robotHealth }} / {{ robotMaxHealth }}
+              </span>
+            </div>
+            <div class="progress-bar health-bar">
+              <div
+                class="progress-fill"
+                :class="{ critical: healthPercent < 30, warning: healthPercent < 50 && healthPercent >= 30 }"
+                :style="{ width: healthPercent + '%' }"
+              ></div>
+            </div>
+          </div>
         </div>
-        <div class="hp-row">
-          <span class="hp-label">红队B:</span><span class="hp-value">76%</span>
+
+        <!-- 等级显示 -->
+        <div class="status-row level-row">
+          <div class="status-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+            </svg>
+          </div>
+          <div class="status-content">
+            <div class="status-header level-header">
+              <span class="status-label">等级</span>
+              <div class="level-badges">
+                <span 
+                  v-for="i in maxLevel" 
+                  :key="i" 
+                  class="level-badge" 
+                  :class="{ active: i <= robotLevel }"
+                >{{ i }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 功率显示 -->
+        <div class="status-row power-row">
+          <div class="status-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path>
+            </svg>
+          </div>
+          <div class="status-content">
+            <div class="status-header">
+              <span class="status-label">功率</span>
+              <span class="status-value power-value" :class="{ boost: powerStatus.mode === 'boost' }">
+                {{ currentPower }}W / {{ maxPowerByLevel }}W
+              </span>
+            </div>
+            <div class="power-bar-container">
+              <!-- 功率条背景 -->
+              <div class="power-bar">
+                <!-- 内部容器（取消斜切以正确布局） -->
+                <div class="power-bar-inner">
+                  <!-- 车辆消耗功率（绿色） -->
+                  <div 
+                    class="power-segment vehicle-power"
+                    :style="{ width: vehiclePowerPercent + '%' }"
+                  ></div>
+                  <!-- 超电充能功率（蓝色，仅在正常模式且未充满时显示） -->
+                  <div 
+                    v-if="powerStatus.mode === 'normal' && powerStatus.chargingPower > 0"
+                    class="power-segment charging-power"
+                    :style="{ width: chargingPowerPercent + '%' }"
+                  ></div>
+                </div>
+                <!-- 超电放电功率（橙色，超过上限时显示，放在外层以超出100%） -->
+                <div 
+                  v-if="powerStatus.mode === 'boost'"
+                  class="power-segment boost-power"
+                  :style="{ 
+                    left: '100%',
+                    width: boostPowerPercent + '%' 
+                  }"
+                ></div>
+              </div>
+              <!-- 功率上限标记线 -->
+              <div class="power-limit-marker"></div>
+            </div>
+            <!-- 超电状态指示 - 双条形显示（缓冲+超电） -->
+            <div v-if="hasCapacitor" class="capacitor-bars">
+              <!-- 缓冲能量条 -->
+              <div class="cap-bar-row">
+                <span class="cap-bar-label buffer">缓冲</span>
+                <div class="cap-bar-track">
+                  <div 
+                    class="cap-bar-fill buffer"
+                    :style="{ width: (bufferEnergy / maxBufferEnergy * 100) + '%' }"
+                  ></div>
+                </div>
+                <span class="cap-bar-value buffer">{{ Math.round(bufferEnergy) }}</span>
+              </div>
+              <!-- 超电能量条 -->
+              <div class="cap-bar-row">
+                <span class="cap-bar-label capacitor">超电</span>
+                <div class="cap-bar-track">
+                  <div 
+                    class="cap-bar-fill capacitor"
+                    :style="{ width: (capacitorEnergy / maxCapacitorEnergy * 100) + '%' }"
+                  ></div>
+                </div>
+                <span class="cap-bar-value capacitor">{{ Math.round(capacitorEnergy) }}</span>
+              </div>
+            </div>
+            <!-- 无超电的机器人 -->
+            <div v-else class="capacitor-bars">
+              <div class="cap-bar-row">
+                <span class="cap-bar-label buffer">缓冲</span>
+                <div class="cap-bar-track">
+                  <div 
+                    class="cap-bar-fill buffer"
+                    :style="{ width: (bufferEnergy / maxBufferEnergy * 100) + '%' }"
+                  ></div>
+                </div>
+                <span class="cap-bar-value buffer">{{ Math.round(bufferEnergy) }}J</span>
+              </div>
+              <div class="cap-bar-row no-cap">
+                <span class="cap-bar-label">超电</span>
+                <span class="no-cap-text">（此车型无超电）</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 发弹量显示 -->
+        <div class="status-row ammo-row">
+          <div class="status-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10"></circle>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+          </div>
+          <div class="status-content">
+            <div class="status-header">
+              <span class="status-label">剩余发弹量</span>
+              <span class="status-value ammo-value" :class="{ low: ammoPercent < 20 }">
+                {{ remainingAmmo }} 发
+              </span>
+            </div>
+            <div class="progress-bar ammo-bar">
+              <div
+                class="progress-fill ammo-fill"
+                :class="{ low: ammoPercent < 20 }"
+                :style="{ width: ammoPercent + '%' }"
+              ></div>
+            </div>
+          </div>
         </div>
       </div>
     </HudPanel>
+
+      <!-- HUD 编辑模式指示器 -->
+      <Transition name="fade">
+        <div v-if="isHudInteractive" class="hud-edit-indicator">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="7" height="7"></rect>
+            <rect x="14" y="3" width="7" height="7"></rect>
+            <rect x="14" y="14" width="7" height="7"></rect>
+            <rect x="3" y="14" width="7" height="7"></rect>
+          </svg>
+          HUD 编辑模式
+          <span class="hint">ESC 退出</span>
+        </div>
+      </Transition>
+    </div><!-- 结束 hud-layer -->
 
     <Transition name="modal-fade">
       <div v-if="isSettingsVisible" class="modal-backdrop" @click="isSettingsVisible = false">
@@ -1682,7 +2935,7 @@ onDeactivated(() => {
           </div>
 
           <!-- 标签页内容 -->
-          <div class="tabs-content">
+          <div ref="tabsContentEl" class="tabs-content">
             <!-- 视频源标签页 -->
             <div v-show="activeTab === 'video'" class="tab-panel">
               <div class="panel-section">
@@ -1742,6 +2995,28 @@ onDeactivated(() => {
                     <div class="card-content">
                       <div class="card-title">视频文件</div>
                       <div class="card-desc">从本地文件播放视频</div>
+                    </div>
+                  </label>
+                  <label class="source-card" :class="{ selected: videoSource === 'udp' }">
+                    <input type="radio" v-model="videoSource" value="udp" />
+                    <div class="card-icon">
+                      <svg
+                        width="32"
+                        height="32"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                      >
+                        <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                        <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
+                        <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                        <circle cx="12" cy="20" r="1"></circle>
+                      </svg>
+                    </div>
+                    <div class="card-content">
+                      <div class="card-title">UDP 图传</div>
+                      <div class="card-desc">接收网络视频流 (MJPEG)</div>
                     </div>
                   </label>
                 </div>
@@ -1846,7 +3121,7 @@ onDeactivated(() => {
                       d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"
                     ></path>
                   </svg>
-                  网络连接
+                  机器人连接
                 </h4>
                 <div class="form-item">
                   <label for="ip">IP 地址</label>
@@ -1870,6 +3145,358 @@ onDeactivated(() => {
                     <line x1="12" y1="8" x2="12.01" y2="8"></line>
                   </svg>
                   确保设备在同一局域网内
+                </div>
+              </div>
+
+              <!-- UDP 图传设置 -->
+              <div class="panel-section">
+                <h4 class="section-title">
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                  >
+                    <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                    <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
+                    <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                    <circle cx="12" cy="20" r="1"></circle>
+                  </svg>
+                  UDP 图传设置
+                </h4>
+                <div class="form-grid-2col">
+                  <div class="form-item">
+                    <label for="udp-host">监听地址</label>
+                    <input
+                      id="udp-host"
+                      v-model="udpConfig.host"
+                      type="text"
+                      placeholder="0.0.0.0"
+                    />
+                  </div>
+                  <div class="form-item">
+                    <label for="udp-port">UDP 端口</label>
+                    <input
+                      id="udp-port"
+                      v-model.number="udpConfig.port"
+                      type="number"
+                      min="1024"
+                      max="65535"
+                      placeholder="5000"
+                    />
+                  </div>
+                </div>
+
+                <div class="slider-group">
+                  <label class="slider-label">
+                    <span class="label-text">缓冲区大小</span>
+                    <span class="label-value"
+                      >{{ (udpConfig.bufferSize / 1024).toFixed(0) }} KB</span
+                    >
+                  </label>
+                  <input
+                    type="range"
+                    v-model.number="udpConfig.bufferSize"
+                    min="16384"
+                    max="262144"
+                    step="16384"
+                    class="slider"
+                  />
+                  <div class="slider-hint">较大的缓冲区可接收更大的帧，但会增加延迟</div>
+                </div>
+
+                <!-- 编码类型选择 -->
+                <div class="form-item">
+                  <label for="udp-codec">编码类型</label>
+                  <select id="udp-codec" v-model="udpConfig.codec" class="codec-select">
+                    <option v-for="opt in codecOptions" :key="opt.value" :value="opt.value">
+                      {{ opt.label }}
+                    </option>
+                  </select>
+                  <div class="codec-hint">
+                    <template v-if="udpConfig.codec === 'auto'"> 自动检测帧格式（推荐） </template>
+                    <template v-else-if="udpConfig.codec === 'mjpeg'">
+                      MJPEG: 低延迟，兼容性好
+                    </template>
+                    <template v-else-if="udpConfig.codec === 'h264'">
+                      H.264: 高压缩率，需 WebCodecs 支持
+                    </template>
+                    <template v-else-if="udpConfig.codec === 'h265'">
+                      H.265: 更高压缩率，部分浏览器可能不支持
+                    </template>
+                  </div>
+                </div>
+
+                <!-- UDP 连接状态 -->
+                <div class="udp-status-section">
+                  <div class="status-row-inline">
+                    <span class="status-label">连接状态:</span>
+                    <span
+                      class="status-badge udp-status"
+                      :class="{
+                        connected: udpStreamStatus === 'connected',
+                        connecting: udpStreamStatus === 'connecting',
+                        disconnected: udpStreamStatus === 'disconnected',
+                        error: udpStreamStatus === 'error'
+                      }"
+                    >
+                      {{
+                        udpStreamStatus === 'connected'
+                          ? '已连接'
+                          : udpStreamStatus === 'connecting'
+                            ? '连接中...'
+                            : udpStreamStatus === 'error'
+                              ? '连接错误'
+                              : '未连接'
+                      }}
+                    </span>
+                  </div>
+                  <template v-if="udpStreamStatus === 'connected'">
+                    <div class="udp-stats">
+                      <div class="stat-item">
+                        <span class="stat-label">帧率:</span>
+                        <span class="stat-value">{{ udpStats.fps }} FPS</span>
+                      </div>
+                      <div class="stat-item">
+                        <span class="stat-label">码率:</span>
+                        <span class="stat-value"
+                          >{{ (udpStats.bitrate / 1024 / 1024).toFixed(2) }} Mbps</span
+                        >
+                      </div>
+                      <div class="stat-item">
+                        <span class="stat-label">已接收:</span>
+                        <span class="stat-value">{{ udpStats.receivedFrames }} 帧</span>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+
+                <div class="udp-control-buttons">
+                  <button
+                    class="udp-btn start"
+                    :disabled="udpStreamStatus === 'connected' || udpStreamStatus === 'connecting'"
+                    @click="startUdpStream"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                      <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                    </svg>
+                    启动接收
+                  </button>
+                  <button
+                    class="udp-btn stop"
+                    :disabled="udpStreamStatus !== 'connected' && udpStreamStatus !== 'connecting'"
+                    @click="stopUdpStream"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                      <rect x="6" y="6" width="12" height="12"></rect>
+                    </svg>
+                    停止接收
+                  </button>
+                </div>
+
+                <div class="hint-text">
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                  >
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <line x1="12" y1="16" x2="12" y2="12"></line>
+                    <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                  </svg>
+                  UDP 图传接收 MJPEG 格式的视频帧，需要在发送端配置相同的端口
+                </div>
+              </div>
+
+              <!-- MQTT 设置区域 -->
+              <div class="panel-section">
+                <h4 class="section-title">
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                  >
+                    <path d="M4 11a9 9 0 0 1 9 9"></path>
+                    <path d="M4 4a16 16 0 0 1 16 16"></path>
+                    <circle cx="5" cy="19" r="1"></circle>
+                  </svg>
+                  MQTT 通信
+                </h4>
+
+                <!-- 本地 Broker 选项 -->
+                <div class="local-broker-section">
+                  <div class="form-item checkbox-item">
+                    <label class="checkbox-label">
+                      <input
+                        type="checkbox"
+                        v-model="useLocalBroker"
+                        @change="toggleLocalBroker"
+                      />
+                      <span>使用本地 Broker</span>
+                    </label>
+                  </div>
+
+                  <template v-if="useLocalBroker">
+                    <div class="local-broker-config">
+                      <div class="form-item inline-form">
+                        <label for="local-broker-port">本地端口</label>
+                        <input
+                          id="local-broker-port"
+                          v-model.number="localBrokerPort"
+                          type="number"
+                          min="1024"
+                          max="65535"
+                          placeholder="1883"
+                          :disabled="localBrokerStatus === 'running'"
+                          class="port-input"
+                        />
+                        <span
+                          class="broker-status-badge"
+                          :class="{
+                            running: localBrokerStatus === 'running',
+                            starting: localBrokerStatus === 'starting',
+                            stopped: localBrokerStatus === 'stopped',
+                            error: localBrokerStatus === 'error'
+                          }"
+                        >
+                          {{
+                            localBrokerStatus === 'running'
+                              ? '运行中'
+                              : localBrokerStatus === 'starting'
+                                ? '启动中...'
+                                : localBrokerStatus === 'error'
+                                  ? '错误'
+                                  : '已停止'
+                          }}
+                        </span>
+                      </div>
+                      <div class="local-broker-hint">
+                        本地 Broker 启动后，其他设备可通过此电脑的 IP 连接
+                      </div>
+                    </div>
+                  </template>
+                </div>
+
+                <div class="form-item" v-if="!useLocalBroker">
+                  <label for="mqtt-broker">Broker 地址</label>
+                  <input
+                    id="mqtt-broker"
+                    v-model="mqttConfig.brokerUrl"
+                    type="text"
+                    placeholder="mqtt://192.168.1.1:1883"
+                  />
+                </div>
+
+                <div class="form-grid-2col">
+                  <div class="form-item">
+                    <label for="mqtt-clientid">Client ID</label>
+                    <input
+                      id="mqtt-clientid"
+                      v-model="mqttConfig.clientId"
+                      type="text"
+                      placeholder="自动生成"
+                    />
+                  </div>
+                  <div class="form-item">
+                    <label for="mqtt-username">用户名 (可选)</label>
+                    <input
+                      id="mqtt-username"
+                      v-model="mqttConfig.username"
+                      type="text"
+                      placeholder="无需认证留空"
+                    />
+                  </div>
+                </div>
+
+                <!-- MQTT 连接状态 -->
+                <div class="mqtt-status-section">
+                  <div class="status-row-inline">
+                    <span class="status-label">连接状态:</span>
+                    <span
+                      class="status-badge mqtt-status"
+                      :class="{
+                        connected: mqttStatus === 'connected',
+                        connecting: mqttStatus === 'connecting',
+                        disconnected: mqttStatus === 'disconnected',
+                        error: mqttStatus === 'error'
+                      }"
+                    >
+                      {{
+                        mqttStatus === 'connected'
+                          ? '已连接'
+                          : mqttStatus === 'connecting'
+                            ? '连接中...'
+                            : mqttStatus === 'error'
+                              ? '连接错误'
+                              : '未连接'
+                      }}
+                    </span>
+                  </div>
+                  <template v-if="mqttStatus === 'connected'">
+                    <div class="mqtt-stats">
+                      <div class="stat-item">
+                        <span class="stat-label">已发送:</span>
+                        <span class="stat-value">{{ mqttStats.messagesSent }} 条</span>
+                      </div>
+                      <div class="stat-item">
+                        <span class="stat-label">已接收:</span>
+                        <span class="stat-value">{{ mqttStats.messagesReceived }} 条</span>
+                      </div>
+                      <div class="stat-item" v-if="mqttStats.lastMessageTime > 0">
+                        <span class="stat-label">最后消息:</span>
+                        <span class="stat-value">{{
+                          new Date(mqttStats.lastMessageTime).toLocaleTimeString()
+                        }}</span>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+
+                <div class="mqtt-control-buttons">
+                  <button
+                    class="mqtt-btn start"
+                    :disabled="mqttStatus === 'connected' || mqttStatus === 'connecting'"
+                    @click="connectMqtt"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                      <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                    </svg>
+                    连接
+                  </button>
+                  <button
+                    class="mqtt-btn stop"
+                    :disabled="mqttStatus !== 'connected'"
+                    @click="disconnectMqtt"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                      <rect x="6" y="6" width="12" height="12"></rect>
+                    </svg>
+                    断开
+                  </button>
+                </div>
+
+                <div class="hint-text">
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                  >
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <line x1="12" y1="16" x2="12" y2="12"></line>
+                    <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                  </svg>
+                  MQTT 使用 Protobuf 编码消息，用于机器人状态、比赛信息等实时通信
                 </div>
               </div>
             </div>
@@ -2160,6 +3787,95 @@ onDeactivated(() => {
                 </div>
               </div>
 
+              <!-- WebRTC 网络分发 -->
+              <div class="panel-section">
+                <h4 class="section-title">
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                  >
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                    <circle cx="9" cy="7" r="4"></circle>
+                    <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                  </svg>
+                  WebRTC 网络分发
+                </h4>
+
+                <div class="toggle-option">
+                  <label class="toggle-label">
+                    <input
+                      type="checkbox"
+                      v-model="webrtcDistributeEnabled"
+                      class="toggle-input"
+                      @change="toggleWebRTCDistribution"
+                    />
+                    <span class="toggle-switch"></span>
+                    <span class="toggle-text">启用 WebRTC 分发</span>
+                  </label>
+                  <div class="slider-hint">允许其他设备通过网络观看视频流</div>
+                </div>
+
+                <!-- WebRTC 分发状态 (仅在启用时显示) -->
+                <div v-if="webrtcDistributeEnabled" class="webrtc-distribute-status">
+                  <div class="server-status-row">
+                    <span class="status-label">信令服务器:</span>
+                    <span
+                      class="status-badge"
+                      :class="{
+                        running: webrtcSignalingStatus === 'running',
+                        starting: webrtcSignalingStatus === 'starting',
+                        stopped: webrtcSignalingStatus === 'stopped',
+                        error: webrtcSignalingStatus === 'error'
+                      }"
+                    >
+                      {{
+                        webrtcSignalingStatus === 'running'
+                          ? '运行中'
+                          : webrtcSignalingStatus === 'starting'
+                            ? '启动中...'
+                            : webrtcSignalingStatus === 'error'
+                              ? '错误'
+                              : '已停止'
+                      }}
+                    </span>
+                  </div>
+
+                  <!-- 信令地址显示 -->
+                  <div v-if="webrtcSignalingAddress" class="signaling-address">
+                    <span class="address-label">连接地址:</span>
+                    <code class="address-value">{{ webrtcSignalingAddress }}</code>
+                    <button class="copy-btn" title="复制地址" @click="copySignalingAddress">
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                      >
+                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                      </svg>
+                    </button>
+                  </div>
+
+                  <!-- 已连接客户端数 -->
+                  <div class="connected-clients">
+                    <span class="clients-label">已连接客户端:</span>
+                    <span class="clients-count">{{ webrtcConnectedClients }}</span>
+                  </div>
+                </div>
+
+                <div class="slider-hint">
+                  WebRTC 分发可让其他设备（手机、平板等）通过浏览器观看实时视频流
+                </div>
+              </div>
+
               <div class="panel-section">
                 <h4 class="section-title">
                   <svg
@@ -2363,15 +4079,8 @@ onDeactivated(() => {
 
                 <div class="encode-status">
                   <span class="status-label">编码方式:</span>
-                  <span
-                    class="status-badge"
-                    :class="encodingMethod"
-                  >
-                    {{
-                      encodingMethod === 'gpu'
-                        ? 'GPU加速'
-                        : 'CPU'
-                    }}
+                  <span class="status-badge" :class="encodingMethod">
+                    {{ encodingMethod === 'gpu' ? 'GPU加速' : 'CPU' }}
                     {{ commMode === 'pipe' ? ' (Pipe)' : '' }}
                   </span>
                 </div>
@@ -2395,15 +4104,26 @@ onDeactivated(() => {
               <span>按 <kbd>P</kbd> 关闭菜单</span>
             </div>
             <div class="footer-actions">
+              <!-- HUD 编辑模式切换 -->
+              <button 
+                class="modal-button-secondary hud-edit-btn"
+                :class="{ active: isHudInteractive }"
+                @click="isHudInteractive = !isHudInteractive"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="3" width="7" height="7"></rect>
+                  <rect x="14" y="3" width="7" height="7"></rect>
+                  <rect x="14" y="14" width="7" height="7"></rect>
+                  <rect x="3" y="14" width="7" height="7"></rect>
+                </svg>
+                {{ isHudInteractive ? 'HUD 编辑中' : '编辑 HUD' }}
+              </button>
               <button class="modal-button-secondary" @click="isSettingsVisible = false">
-                取消
+                关闭
               </button>
               <button
                 class="modal-button-primary"
-                @click="
-                  connect();
-                  isSettingsVisible = false
-                "
+                @click="connect(); isSettingsVisible = false"
               >
                 <svg
                   width="16"
@@ -2459,6 +4179,68 @@ onDeactivated(() => {
   overflow: hidden;
   background: #000;
 }
+
+/* HUD 交互层 */
+.hud-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none; /* 默认不响应鼠标事件 */
+}
+
+.hud-layer.interactive {
+  pointer-events: auto; /* 交互模式下响应鼠标事件 */
+}
+
+/* HUD 内的面板需要能接收事件 */
+.hud-layer.interactive :deep(.hud) {
+  pointer-events: auto;
+}
+
+/* HUD 编辑模式指示器 */
+.hud-edit-indicator {
+  position: fixed;
+  top: 50px;
+  right: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: rgba(59, 130, 246, 0.9);
+  color: white;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 20px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  pointer-events: auto;
+  z-index: 1000;
+  animation: pulse-glow 2s ease-in-out infinite;
+  white-space: nowrap;
+}
+
+.hud-edit-indicator svg {
+  opacity: 0.9;
+  flex-shrink: 0;
+}
+
+.hud-edit-indicator .hint {
+  opacity: 0.7;
+  font-size: 11px;
+  margin-left: 6px;
+  padding-left: 10px;
+  border-left: 1px solid rgba(255, 255, 255, 0.3);
+  flex-shrink: 0;
+}
+
+@keyframes pulse-glow {
+  0%, 100% {
+    box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
+  }
+  50% {
+    box-shadow: 0 4px 20px rgba(59, 130, 246, 0.7);
+  }
+}
+
 .video-stream-area {
   position: absolute;
   inset: 0;
@@ -2473,6 +4255,17 @@ onDeactivated(() => {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* UDP Canvas 隐藏样式（用于 captureStream 生成 MediaStream） */
+.udp-canvas-hidden {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+  /* 不影响布局 */
+  visibility: hidden;
 }
 
 .video-status-overlay {
@@ -2609,7 +4402,10 @@ onDeactivated(() => {
 
 /* HUD 内部内容样式 */
 .small-body {
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 600;
+  font-family: var(--font-tech-cn);
+  letter-spacing: 0.5px;
 }
 .status-row {
   display: flex;
@@ -2629,7 +4425,7 @@ onDeactivated(() => {
 
 .status-row.status-detail span:first-child {
   color: rgba(255, 255, 255, 0.5);
-  font-family: 'Consolas', 'Monaco', monospace;
+  font-family: var(--font-tech-mono);
 }
 
 .status-row.status-detail .value {
@@ -2664,18 +4460,365 @@ onDeactivated(() => {
   font-weight: 600;
 }
 
-.hp-row {
+/* 本车状态面板样式 */
+.robot-status-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.robot-status-body .status-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 0;
+  border-bottom: none;
+}
+
+.robot-status-body .status-icon {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+}
+
+.robot-status-body .status-icon svg {
+  opacity: 0.7;
+}
+
+.robot-status-body .health-row .status-icon {
+  background: rgba(239, 68, 68, 0.15);
+}
+.robot-status-body .health-row .status-icon svg {
+  stroke: #f87171;
+}
+
+.robot-status-body .level-row .status-icon {
+  background: rgba(251, 191, 36, 0.15);
+}
+.robot-status-body .level-row .status-icon svg {
+  stroke: #fbbf24;
+}
+
+.robot-status-body .ammo-row .status-icon {
+  background: rgba(59, 130, 246, 0.15);
+}
+.robot-status-body .ammo-row .status-icon svg {
+  stroke: #60a5fa;
+}
+
+.robot-status-body .status-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.robot-status-body .status-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 6px 0;
+  margin-bottom: 6px;
 }
-.hp-label {
+
+.robot-status-body .status-label {
+  font-size: 13px;
+  font-weight: 600;
   color: rgba(255, 255, 255, 0.7);
+  font-family: var(--font-tech-cn);
+  letter-spacing: 1px;
 }
-.hp-value {
-  color: #ff6b81;
+
+.robot-status-body .status-value {
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+  font-family: var(--font-tech-mono);
+}
+
+.robot-status-body .status-value.critical {
+  color: #f87171;
+  animation: pulse-critical 1s infinite;
+}
+
+.robot-status-body .status-value.warning {
+  color: #fbbf24;
+}
+
+.robot-status-body .ammo-value.low {
+  color: #60a5fa;
+}
+
+/* 进度条 - 斜切风格（参照超电能量条） */
+.robot-status-body .progress-bar {
+  height: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 2px;
+  transform: skewX(-20deg);
+  overflow: hidden;
+  position: relative;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.robot-status-body .progress-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  border-radius: 1px;
+  transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.robot-status-body .health-bar .progress-fill {
+  background: linear-gradient(90deg, #22c55e, #4ade80);
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.6);
+}
+
+.robot-status-body .health-bar .progress-fill.warning {
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.6);
+}
+
+.robot-status-body .health-bar .progress-fill.critical {
+  background: linear-gradient(90deg, #dc2626, #f87171);
+  box-shadow: 0 0 8px rgba(220, 38, 38, 0.6);
+  animation: pulse-bar 1s infinite;
+}
+
+.robot-status-body .ammo-bar .progress-fill {
+  background: linear-gradient(90deg, #3b82f6, #60a5fa);
+  box-shadow: 0 0 8px rgba(59, 130, 246, 0.6);
+}
+
+.robot-status-body .ammo-bar .progress-fill.low {
+  background: linear-gradient(90deg, #1d4ed8, #3b82f6);
+  box-shadow: 0 0 8px rgba(29, 78, 216, 0.6);
+}
+
+/* 等级显示 - 徽章样式 */
+.robot-status-body .level-header {
+  align-items: center;
+}
+
+.robot-status-body .level-badges {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.robot-status-body .level-badge {
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
   font-weight: 700;
+  font-family: var(--font-tech-display);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition: all 0.3s ease;
+}
+
+.robot-status-body .level-badge.active {
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.3), rgba(245, 158, 11, 0.2));
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.5);
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.4);
+}
+
+/* 功率显示 */
+.robot-status-body .power-row .status-icon {
+  background: rgba(34, 197, 94, 0.15);
+}
+.robot-status-body .power-row .status-icon svg {
+  stroke: #4ade80;
+}
+
+.robot-status-body .power-value {
+  font-family: var(--font-tech-mono);
+  color: #4ade80;
+}
+
+.robot-status-body .power-value.boost {
+  color: #f59e0b;
+  animation: pulse-boost 1s ease-in-out infinite;
+}
+
+@keyframes pulse-boost {
+  0%, 100% { opacity: 1; text-shadow: 0 0 8px rgba(245, 158, 11, 0.6); }
+  50% { opacity: 0.8; text-shadow: 0 0 12px rgba(245, 158, 11, 0.8); }
+}
+
+.power-bar-container {
+  position: relative;
+  margin-top: 4px;
+}
+
+.power-bar {
+  height: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 2px;
+  transform: skewX(-20deg);
+  overflow: visible;
+  position: relative;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* 内部容器：使用 flexbox 布局，确保颜色段紧密衔接 */
+.power-bar-inner {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 1px;
+}
+
+.power-segment {
+  height: 100%;
+  flex-shrink: 0;
+  transition: width 0.15s ease-out;
+}
+
+/* boost 段需要绝对定位以超出 100% */
+.power-segment.boost-power {
+  position: absolute;
+  top: 0;
+}
+
+.power-segment.vehicle-power {
+  background: linear-gradient(90deg, #22c55e, #4ade80);
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.6);
+}
+
+.power-segment.charging-power {
+  background: linear-gradient(90deg, #3b82f6, #60a5fa);
+  box-shadow: 0 0 8px rgba(59, 130, 246, 0.6);
+  opacity: 0.8;
+  animation: charging-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes charging-pulse {
+  0%, 100% { opacity: 0.7; }
+  50% { opacity: 1; }
+}
+
+.power-segment.boost-power {
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.8);
+  border-radius: 1px;
+  animation: boost-glow 0.5s ease-in-out infinite alternate;
+}
+
+@keyframes boost-glow {
+  from { box-shadow: 0 0 8px rgba(245, 158, 11, 0.6); }
+  to { box-shadow: 0 0 16px rgba(245, 158, 11, 1); }
+}
+
+.power-limit-marker {
+  position: absolute;
+  right: 0;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: rgba(255, 255, 255, 0.5);
+  transform: skewX(-20deg);
+}
+
+/* 超电能量条形显示 */
+.capacitor-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.cap-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.cap-bar-row.no-cap {
+  opacity: 0.5;
+}
+
+.cap-bar-label {
+  min-width: 28px;
+  font-family: var(--font-tech-cn);
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.5);
+  text-align: right;
+}
+
+.cap-bar-label.buffer {
+  color: #22d3ee;
+}
+
+.cap-bar-label.capacitor {
+  color: #fbbf24;
+}
+
+.cap-bar-track {
+  flex: 1;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 1px;
+  transform: skewX(-20deg);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.cap-bar-fill {
+  height: 100%;
+  transition: width 0.15s ease-out;
+}
+
+.cap-bar-fill.buffer {
+  background: linear-gradient(90deg, #0891b2, #22d3ee);
+  box-shadow: 0 0 6px rgba(34, 211, 238, 0.5);
+}
+
+.cap-bar-fill.capacitor {
+  background: linear-gradient(90deg, #d97706, #fbbf24);
+  box-shadow: 0 0 6px rgba(251, 191, 36, 0.5);
+}
+
+.cap-bar-value {
+  min-width: 28px;
+  font-family: var(--font-tech-mono);
+  font-weight: 600;
+  text-align: right;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.cap-bar-value.buffer {
+  color: #22d3ee;
+}
+
+.cap-bar-value.capacitor {
+  color: #fbbf24;
+}
+
+.no-cap-text {
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 10px;
+  font-style: italic;
+}
+
+@keyframes pulse-critical {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+@keyframes pulse-bar {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.7; }
 }
 
 /* Settings Grid specific styles */
@@ -2707,6 +4850,9 @@ onDeactivated(() => {
   box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, 0.05),
     0 25px 50px -12px rgba(0, 0, 0, 0.5);
+  /* GPU 加速优化 */
+  transform: translateZ(0);
+  contain: layout style;
 }
 
 .settings-header {
@@ -2748,7 +4894,7 @@ onDeactivated(() => {
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: color 0.2s, background 0.2s;
   position: relative;
   border-radius: 8px 8px 0 0;
 }
@@ -2787,12 +4933,42 @@ onDeactivated(() => {
   overflow-y: auto;
   padding: 24px 28px;
   min-height: 320px;
+  /* 滚动性能优化 */
+  overscroll-behavior-y: auto;
+  -webkit-overflow-scrolling: touch;
+  will-change: scroll-position;
+  contain: layout paint;
+  /* 滚动行为 */
+  scroll-behavior: smooth;
+  /* 隐藏滚动条但保持功能 */
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+}
+
+/* 滚动条样式优化 */
+.tabs-content::-webkit-scrollbar {
+  width: 6px;
+}
+
+.tabs-content::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.tabs-content::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 3px;
+}
+
+.tabs-content::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.25);
 }
 
 .tab-panel {
   display: flex;
   flex-direction: column;
   gap: 24px;
+  /* 渲染优化 */
+  contain: content;
 }
 
 .panel-section {
@@ -2835,7 +5011,14 @@ onDeactivated(() => {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
   cursor: pointer;
-  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  /* 优化：仅对需要的属性应用过渡 */
+  transition:
+    background 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+    border-color 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+    transform 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+    box-shadow 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  /* GPU 加速 */
+  will-change: transform;
 }
 
 .source-card input[type='radio'] {
@@ -2883,7 +5066,7 @@ onDeactivated(() => {
   height: 56px;
   background: rgba(255, 255, 255, 0.04);
   border-radius: 12px;
-  transition: all 0.25s;
+  transition: background 0.25s;
 }
 
 .source-card:hover .card-icon {
@@ -2896,7 +5079,7 @@ onDeactivated(() => {
 
 .card-icon svg {
   opacity: 0.6;
-  transition: all 0.25s;
+  transition: opacity 0.25s, stroke 0.25s;
 }
 
 .source-card:hover .card-icon svg,
@@ -2932,7 +5115,8 @@ onDeactivated(() => {
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 10px;
   cursor: pointer;
-  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background 0.25s, border-color 0.25s, transform 0.25s;
+  will-change: transform;
   width: 100%;
   text-align: left;
   color: inherit;
@@ -2953,7 +5137,7 @@ onDeactivated(() => {
   flex-shrink: 0;
   background: rgba(255, 255, 255, 0.04);
   border-radius: 10px;
-  transition: all 0.25s;
+  transition: background 0.25s;
 }
 
 .action-card:hover .action-icon {
@@ -2962,7 +5146,7 @@ onDeactivated(() => {
 
 .action-icon svg {
   opacity: 0.6;
-  transition: all 0.25s;
+  transition: opacity 0.25s, stroke 0.25s;
 }
 
 .action-card:hover .action-icon svg {
@@ -2989,7 +5173,8 @@ onDeactivated(() => {
 .action-arrow {
   flex-shrink: 0;
   opacity: 0.3;
-  transition: all 0.25s;
+  transition: opacity 0.25s, transform 0.25s;
+  will-change: transform;
 }
 
 .action-card:hover .action-arrow {
@@ -3068,6 +5253,30 @@ onDeactivated(() => {
   height: 16px;
 }
 
+/* HUD 编辑模式按钮 */
+.hud-edit-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.2s;
+}
+
+.hud-edit-btn svg {
+  width: 14px;
+  height: 14px;
+  opacity: 0.7;
+}
+
+.hud-edit-btn.active {
+  background: rgba(59, 130, 246, 0.3);
+  border-color: rgba(59, 130, 246, 0.5);
+  color: #60a5fa;
+}
+
+.hud-edit-btn.active svg {
+  opacity: 1;
+}
+
 /* 路径输入组 */
 .path-input {
   flex: 1;
@@ -3077,7 +5286,7 @@ onDeactivated(() => {
   color: #fff;
   border-radius: 8px;
   font-size: 13px;
-  transition: all 0.2s;
+  transition: border-color 0.2s, background 0.2s;
 }
 
 .path-input:focus {
@@ -3116,7 +5325,7 @@ onDeactivated(() => {
   color: #fff;
   border-radius: 8px;
   font-size: 13px;
-  transition: all 0.2s;
+  transition: border-color 0.2s, background 0.2s;
 }
 
 .form-item input:focus {
@@ -3188,7 +5397,7 @@ onDeactivated(() => {
   font-weight: 600;
   font-size: 13px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 0.2s;
   white-space: nowrap;
 }
 
@@ -3245,7 +5454,7 @@ onDeactivated(() => {
   background: linear-gradient(135deg, #3b82f6, #2563eb);
   cursor: pointer;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
-  transition: all 0.2s;
+  transition: transform 0.2s, box-shadow 0.2s;
 }
 
 .slider::-webkit-slider-thumb:hover {
@@ -3261,7 +5470,7 @@ onDeactivated(() => {
   cursor: pointer;
   border: none;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
-  transition: all 0.2s;
+  transition: transform 0.2s, box-shadow 0.2s;
 }
 
 .slider::-moz-range-thumb:hover {
@@ -3277,6 +5486,48 @@ onDeactivated(() => {
   font-size: 11px;
   color: rgba(255, 255, 255, 0.4);
   font-style: italic;
+}
+
+/* 编码类型选择样式 */
+.codec-select {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.3);
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 0.2s, background-color 0.2s, box-shadow 0.2s;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%23888' viewBox='0 0 16 16'%3E%3Cpath d='M4.646 5.646a.5.5 0 0 1 .708 0L8 8.293l2.646-2.647a.5.5 0 0 1 .708.708l-3 3a.5.5 0 0 1-.708 0l-3-3a.5.5 0 0 1 0-.708z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  padding-right: 30px;
+}
+
+.codec-select:hover {
+  border-color: rgba(255, 255, 255, 0.2);
+  background-color: rgba(0, 0, 0, 0.4);
+}
+
+.codec-select:focus {
+  outline: none;
+  border-color: var(--accent, #0ea5e9);
+  box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.2);
+}
+
+.codec-select option {
+  background: #1a1a2e;
+  color: #fff;
+  padding: 8px;
+}
+
+.codec-hint {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  margin-top: 6px;
+  line-height: 1.4;
 }
 
 /* Toggle 开关样式 */
@@ -3384,7 +5635,7 @@ onDeactivated(() => {
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.05);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background 0.2s, border-color 0.2s;
 }
 
 .preset-btn:hover {
@@ -3438,7 +5689,7 @@ onDeactivated(() => {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 10px;
   cursor: pointer;
-  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background 0.25s, border-color 0.25s, box-shadow 0.25s;
 }
 
 .comm-mode-card input[type='radio'] {
@@ -3484,7 +5735,7 @@ onDeactivated(() => {
   flex-shrink: 0;
   background: rgba(255, 255, 255, 0.04);
   border-radius: 8px;
-  transition: all 0.25s;
+  transition: background 0.25s;
 }
 
 .comm-mode-card:hover .mode-icon {
@@ -3497,7 +5748,7 @@ onDeactivated(() => {
 
 .mode-icon svg {
   opacity: 0.6;
-  transition: all 0.25s;
+  transition: opacity 0.25s, stroke 0.25s;
 }
 
 .comm-mode-card:hover .mode-icon svg {
@@ -3641,7 +5892,7 @@ onDeactivated(() => {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background 0.2s, border-color 0.2s, opacity 0.2s;
 }
 
 .server-btn.start {
@@ -3669,5 +5920,404 @@ onDeactivated(() => {
 .server-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* WebRTC 分发状态样式 */
+.webrtc-distribute-status {
+  margin-top: 12px;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+}
+
+.signaling-address {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 8px 12px;
+  background: rgba(96, 165, 250, 0.1);
+  border-radius: 6px;
+}
+
+.address-label {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.address-value {
+  flex: 1;
+  font-size: 13px;
+  font-family: 'SF Mono', 'Monaco', 'Consolas', monospace;
+  color: #60a5fa;
+  background: transparent;
+  border: none;
+  word-break: break-all;
+}
+
+.copy-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+  color: rgba(255, 255, 255, 0.7);
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.copy-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+}
+
+.connected-clients {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+
+.clients-label {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.clients-count {
+  font-size: 14px;
+  font-weight: 600;
+  color: #34d399;
+  padding: 2px 10px;
+  background: rgba(52, 211, 153, 0.15);
+  border-radius: 12px;
+}
+
+/* UDP 图传设置样式 */
+.form-grid-2col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.udp-status-section {
+  margin-top: 16px;
+  padding: 12px 16px;
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+}
+
+.status-row-inline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.status-row-inline .status-label {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.udp-status {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 6px;
+}
+
+.udp-status.connected {
+  background: rgba(34, 197, 94, 0.2);
+  color: #4ade80;
+}
+
+.udp-status.connecting {
+  background: rgba(251, 191, 36, 0.2);
+  color: #fbbf24;
+  animation: pulse 1.5s infinite;
+}
+
+.udp-status.disconnected {
+  background: rgba(156, 163, 175, 0.2);
+  color: #9ca3af;
+}
+
+.udp-status.error {
+  background: rgba(239, 68, 68, 0.2);
+  color: #f87171;
+}
+
+.udp-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.stat-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stat-label {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.stat-value {
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+  font-family: 'Consolas', 'Monaco', monospace;
+}
+
+.udp-control-buttons {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.udp-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: none;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, transform 0.2s;
+  will-change: transform;
+}
+
+.udp-btn.start {
+  background: linear-gradient(135deg, rgba(34, 197, 94, 0.2), rgba(22, 163, 74, 0.3));
+  color: #4ade80;
+  border: 1px solid rgba(34, 197, 94, 0.3);
+}
+
+.udp-btn.start:hover:not(:disabled) {
+  background: linear-gradient(135deg, rgba(34, 197, 94, 0.3), rgba(22, 163, 74, 0.4));
+  border-color: rgba(34, 197, 94, 0.5);
+  transform: translateY(-1px);
+}
+
+.udp-btn.stop {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(220, 38, 38, 0.3));
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+}
+
+.udp-btn.stop:hover:not(:disabled) {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.3), rgba(220, 38, 38, 0.4));
+  border-color: rgba(239, 68, 68, 0.5);
+  transform: translateY(-1px);
+}
+
+.udp-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  transform: none !important;
+}
+
+/* MQTT 样式 */
+.mqtt-status-section {
+  margin-top: 16px;
+  padding: 12px 16px;
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+}
+
+.mqtt-status {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 6px;
+}
+
+.mqtt-status.connected {
+  background: rgba(34, 197, 94, 0.2);
+  color: #4ade80;
+}
+
+.mqtt-status.connecting {
+  background: rgba(251, 191, 36, 0.2);
+  color: #fbbf24;
+  animation: pulse 1.5s infinite;
+}
+
+.mqtt-status.disconnected {
+  background: rgba(156, 163, 175, 0.2);
+  color: #9ca3af;
+}
+
+.mqtt-status.error {
+  background: rgba(239, 68, 68, 0.2);
+  color: #f87171;
+}
+
+.mqtt-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.mqtt-control-buttons {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.mqtt-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: none;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, transform 0.2s;
+  will-change: transform;
+}
+
+.mqtt-btn.start {
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.2), rgba(37, 99, 235, 0.3));
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+}
+
+.mqtt-btn.start:hover:not(:disabled) {
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.3), rgba(37, 99, 235, 0.4));
+  border-color: rgba(59, 130, 246, 0.5);
+  transform: translateY(-1px);
+}
+
+.mqtt-btn.stop {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(220, 38, 38, 0.3));
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+}
+
+.mqtt-btn.stop:hover:not(:disabled) {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.3), rgba(220, 38, 38, 0.4));
+  border-color: rgba(239, 68, 68, 0.5);
+  transform: translateY(-1px);
+}
+
+.mqtt-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  transform: none !important;
+}
+
+.readonly-input {
+  background: rgba(0, 0, 0, 0.3) !important;
+  color: rgba(255, 255, 255, 0.5) !important;
+  cursor: default !important;
+}
+
+.checkbox-item {
+  margin-top: 8px;
+}
+
+.checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.checkbox-label input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: #3b82f6;
+  cursor: pointer;
+}
+
+/* 本地 Broker 样式 */
+.local-broker-section {
+  margin-bottom: 16px;
+  padding: 12px;
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.2);
+  border-radius: 8px;
+}
+
+.local-broker-config {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.1);
+}
+
+.inline-form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.inline-form label {
+  white-space: nowrap;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.port-input {
+  width: 100px !important;
+  text-align: center;
+}
+
+.broker-status-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.broker-status-badge.running {
+  background: rgba(34, 197, 94, 0.2);
+  color: #4ade80;
+}
+
+.broker-status-badge.starting {
+  background: rgba(251, 191, 36, 0.2);
+  color: #fbbf24;
+  animation: pulse 1.5s infinite;
+}
+
+.broker-status-badge.stopped {
+  background: rgba(156, 163, 175, 0.2);
+  color: #9ca3af;
+}
+
+.broker-status-badge.error {
+  background: rgba(239, 68, 68, 0.2);
+  color: #f87171;
+}
+
+.local-broker-hint {
+  margin-top: 8px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.45);
+  line-height: 1.4;
 }
 </style>
