@@ -21,7 +21,8 @@ shark_client_vue/
 │   └── splash.html             # 启动画面
 ├── src/                        # 源代码
 │   ├── main/                   # 🔧 主进程
-│   │   └── index.ts            # 窗口管理、Python 子进程、IPC 处理
+│   │   ├── index.ts            # 窗口管理、Python 子进程、IPC 处理
+│   │   └── shm-bridge.ts       # Named Pipe 通信桥接模块
 │   ├── preload/                # 🔒 预加载层
 │   │   ├── index.ts            # contextBridge API 实现
 │   │   └── index.d.ts          # TypeScript 类型定义
@@ -50,7 +51,8 @@ shark_client_vue/
 │           │   └── CanCalculator.vue  # CAN 总线计算器
 │           ├── store/          # 📦 状态管理
 │           │   ├── log.ts      # 日志存储
-│           │   └── panels.ts   # 面板状态
+│           │   ├── panels.ts   # 面板状态
+│           │   └── gpu-encoder.ts # GPU 编码器状态
 │           └── shims/          # 🔧 Polyfills
 │               └── secure-random.js # 安全随机数 shim
 ├── .editorconfig               # 编辑器配置
@@ -91,7 +93,33 @@ shark_client_vue/
 - `stopPythonServer()`: 停止检测服务（使用 taskkill 强制终止进程树）
 - `readSettings()` / `writeSettings()`: 设置持久化
 
-### 🔒 预加载层 (Preload)
+### � Named Pipe 通信 (shm-bridge.ts)
+
+**文件**: `src/main/shm-bridge.ts`
+
+**职责**:
+
+- 高性能 Named Pipe / Unix Socket 通信
+- 替代 HTTP 实现 < 1ms 延迟
+- Pipe 服务器进程生命周期管理
+- 二进制协议帧传输
+
+**协议格式**:
+
+```
+[4字节总长度][16字节Header][JSON配置][JPEG数据]
+Header: magic(4) + frameId(8) + configLen(4)
+```
+
+**暴露的 IPC**:
+
+- `shm-connect`: 连接到 Pipe 服务器
+- `shm-disconnect`: 断开连接
+- `shm-detect`: 发送 JPEG 帧进行检测
+- `pipe-server-start`: 启动 Pipe 服务器
+- `pipe-server-stop`: 停止 Pipe 服务器
+
+### �🔒 预加载层 (Preload)
 
 **文件**: `src/preload/index.ts`, `src/preload/index.d.ts`
 
@@ -135,7 +163,7 @@ shark_client_vue/
 
 - **TitleBar**: 自定义窗口标题栏（最小化、最大化、关闭）
 - **HudPanel**: 可拖拽的 HUD 面板容器
-- **DetectionOverlay**: Canvas 检测框绘制（支持队伍颜色、DPR 缩放）
+- **DetectionOverlay**: 车辆跟踪 HUD 绘制（十字准心、虚线连接、血量指示条、车辆编号）
 - **CrosshairSettings**: 准星配置面板（支持 CS2 风格参数）
 - **StatusBar**: 机器人状态栏
 - **Versions**: Electron/Chromium/Node 版本显示
@@ -177,15 +205,35 @@ Canvas 捕获帧 → Base64 → Python API
 
 ### AI 检测流程
 
+#### HTTP 模式（兼容）
+
 ```
 Dashboard.vue
     ↓ (HTTP POST)
 Python FastAPI (127.0.0.1:8000/detect)
-    ↓ (YOLOv12 推理)
+    ↓ (ONNX 推理)
 JSON 响应 (检测框)
     ↓
 DetectionOverlay.vue (Canvas 绘制)
 ```
+
+#### Named Pipe 模式（高性能）
+
+```
+Dashboard.vue (捕获帧)
+    ↓ (IPC: shm-detect)
+shm-bridge.ts (主进程)
+    ↓ (Named Pipe 二进制协议)
+pipe_server.py (Python)
+    ↓ (ONNX 推理)
+JSON 响应 (检测框)
+    ↓
+DetectionOverlay.vue (车辆跟踪 HUD)
+```
+
+**延迟对比**:
+- HTTP: ~50-100ms
+- Named Pipe: ~15-30ms (含推理)
 
 ### 设置持久化
 

@@ -22,7 +22,7 @@
 SharkClient 是一个为 RoboMaster 机器人比赛设计的自定义客户端应用，提供：
 
 - 🎥 **实时视频流**: 基于 WebRTC 的低延迟图传
-- 🤖 **AI 目标检测**: 集成 YOLOv12 实时识别装甲板和车辆
+- 🤖 **AI 目标检测**: 集成装甲板和车辆实时监测和血条绘制
 - 🎮 **战术 HUD**: 准星、弹道辅助、状态显示
 - ⚙️ **机器人控制**: IP 配置、串口通信、参数设置
 - 📊 **数据遥测**: 实时数据监控和日志记录
@@ -35,23 +35,29 @@ SharkClient 是一个为 RoboMaster 机器人比赛设计的自定义客户端�
 
 #### 🎬 Dashboard (主界面)
 
-- WebRTC P2P 视频流 (支持摄像头/视频文件)
-- **新**: 视频文件路径浏览选择器
+- UDP与MQTT协议（支持本地broker）实现
+- 视频文件路径浏览选择器
 - 实时目标检测覆盖层
-- **新**: 带颜色的模块状态徽章 (相机/检测/通信)
-- **新**: 检测服务状态实时显示
+- 带颜色的模块状态徽章 (相机/检测/通信)
+- 检测服务状态实时显示
 - 自定义准星和瞄准辅助
-- **新**: 准星预设保存/加载/删除
+- 准星预设保存/加载/删除
 - 枪口热量可视化
-- 弹道计算器
+- CAN负载计算器
+- **新**: HUD 动态模拟开关（节省 CPU）
 
 #### 🔍 AI 目标检测
 
-- **服务器端**: Python FastAPI + YOLOv12 (支持 CUDA/CPU)
+- **服务器端**: Python FastAPI + ONNX Runtime (支持 TensorRT/CUDA/DirectML/CPU)
+- **通信方式**: 
+  - HTTP REST API (兼容模式)
+  - **新**: Named Pipe 高性能通信 (延迟 < 1ms)
 - **客户端绘制**: Canvas 高性能渲染
 - **智能颜色**: 自动红蓝队伍识别
-- **实时性**: 5 FPS 检测频率 (可调)
-- **新**: 跨组件状态同步 - Settings 启动服务器后 Dashboard 实时更新状态
+- **实时性**: 30+ FPS 检测频率 (Named Pipe 模式)
+- **新**: 车辆跟踪血条 HUD - 十字准心 + 虚线连接 + 血量指示条
+- **新**: 车辆编号自动识别（依赖 ROI 内最高置信度装甲板）
+- 跨组件状态同步 - Settings 启动服务器后 Dashboard 实时更新状态
 
 #### ⚙️ Settings (设置)
 
@@ -146,7 +152,8 @@ npm run dev
 shark_client_vue/
 ├── src/
 │   ├── main/           # Electron 主进程
-│   │   └── index.ts    # 窗口管理、Python 子进程、IPC
+│   │   ├── index.ts    # 窗口管理、Python 子进程、IPC
+│   │   └── shm-bridge.ts # Named Pipe 通信桥接
 │   ├── preload/        # 预加载脚本 (contextBridge)
 │   │   ├── index.ts    # IPC API 暴露
 │   │   └── index.d.ts  # TypeScript 类型声明
@@ -186,12 +193,13 @@ shark_client_vue/
 - electron-builder (打包)
 - contextBridge (安全 IPC)
 
-**后端 (可选)**
+**后端 (SharkVisionLiteServer)**
 
-- Python FastAPI
-- YOLOv12 / Ultralytics
-- OpenCV
-- PyTorch
+- Python FastAPI + Uvicorn
+- ONNX Runtime (支持 TensorRT/CUDA/DirectML)
+- Ultralytics YOLO (模型训练)
+- OpenCV + NumPy
+- **新**: Named Pipe / Unix Socket 高性能通信
 
 ---
 
@@ -383,7 +391,7 @@ car_detector:
 - [Electron](https://www.electronjs.org/) - 跨平台桌面应用框架
 - [Vue.js](https://vuejs.org/) - 渐进式 JavaScript 框架
 - [simple-peer](https://github.com/feross/simple-peer) - WebRTC 封装库
-- [Ultralytics YOLOv12](https://github.com/ultralytics/ultralytics) - 目标检测模型
+- [Ultralytics](https://github.com/ultralytics/ultralytics) - 目标检测模型
 - [FastAPI](https://fastapi.tiangolo.com/) - 现代 Python Web 框架
 
 ---
@@ -400,6 +408,6 @@ car_detector:
 
 **⭐ 如果这个项目对你有帮助，请给一个 Star！⭐**
 
-Made with ❤️ for RoboMaster Community
+Made with ❤️ for RoboMaster
 
 </div>

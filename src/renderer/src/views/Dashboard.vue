@@ -4,6 +4,7 @@ import HudPanel from '../components/HudPanel.vue'
 import DetectionOverlay, { type Detection } from '../components/DetectionOverlay.vue'
 import CrosshairSettings, { type CrosshairConfig } from '../components/CrosshairSettings.vue'
 import CustomSelect, { type SelectOption } from '../components/CustomSelect.vue'
+import AmmoPurchaseMenu from '../components/AmmoPurchaseMenu.vue'
 import {
   smartEncodeCanvasToJpeg,
   isWebCodecsSupported,
@@ -31,6 +32,8 @@ type CommMode = 'websocket' | 'pipe' // 通信模式
 // UI 状态
 const isSettingsVisible = ref(false)
 const isCrosshairSettingsVisible = ref(false)
+const isAmmoPurchaseVisible = ref(false) // 弹丸购买菜单可见性
+const exchangeableAmmo = ref(100) // 可兑换弹量
 const activeTab = ref<TabType>('video')
 
 // HUD 交互模式：默认 false（控制模式，鼠标用于控制机器人），true 时释放鼠标与 HUD 交互
@@ -95,6 +98,9 @@ const mqttStats = ref({
 const useLocalBroker = ref(false)
 const localBrokerPort = ref(1883)
 const localBrokerStatus = ref<'stopped' | 'starting' | 'running' | 'error'>('stopped')
+
+// 性能优化：模拟开关（默认关闭，减少空闲时 CPU 占用）
+const enableSimulation = ref(false)
 
 // 机器人配置
 const robotTypes = ref<string[]>([])
@@ -1079,7 +1085,7 @@ const maxBufferEnergy = ref(60) // 最大缓冲能量 (J)
  * 启动状态模拟（血量、功率、能量的随机变化）
  */
 function startStatusSimulation(): void {
-  if (simulationTimer) return
+  if (simulationTimer || !enableSimulation.value) return
   
   const startTime = performance.now()
   
@@ -1261,7 +1267,7 @@ const ringCircumference = 2 * Math.PI * RING_RADIUS
  * 启动热量模拟动画
  */
 function startHeatSimulation(): void {
-  if (heatTimer) return
+  if (heatTimer || !enableSimulation.value) return
 
   const startTime = performance.now()
   heatTimer = window.setInterval(() => {
@@ -1383,6 +1389,10 @@ async function getMediaStream(): Promise<MediaStream> {
  * 清理视频流和相关资源
  */
 function cleanup(): void {
+  // 性能优化：清理时停止模拟
+  stopHeatSimulation()
+  stopStatusSimulation()
+
   // 停止 WebRTC 分发
   stopWebRTCDistribution()
 
@@ -2105,6 +2115,12 @@ async function connectCamera(): Promise<void> {
     wasConnected.value = true
     console.log('[Dashboard] 摄像头直连成功')
 
+    // 性能优化：视频连接后可选启动模拟（如果用户启用）
+    if (enableSimulation.value) {
+      startHeatSimulation()
+      startStatusSimulation()
+    }
+
     // 如果启用了 WebRTC 分发，则启动分发（仅用于远程客户端）
     if (webrtcDistributeEnabled.value && webrtcSignalingStatus.value !== 'running') {
       await startWebRTCDistribution()
@@ -2253,7 +2269,24 @@ function handleKeyDown(event: KeyboardEvent): void {
       // 重置比分
       statusBarMethods.resetScore()
       break
+    case 'b':
+    case 'B':
+      // 切换弹丸购买菜单
+      isAmmoPurchaseVisible.value = !isAmmoPurchaseVisible.value
+      break
   }
+}
+
+/**
+ * 处理弹丸购买
+ */
+function handleAmmoPurchase(amount: number): void {
+  // 从可兑换弹量中扣除
+  const actualAmount = Math.min(amount, exchangeableAmmo.value)
+  exchangeableAmmo.value -= actualAmount
+  // 增加到当前弹量
+  remainingAmmo.value += actualAmount
+  console.log(`[Dashboard] 购买弹丸: ${actualAmount} 发，剩余可兑换: ${exchangeableAmmo.value}`)
 }
 
 /**
@@ -2468,17 +2501,13 @@ onUnmounted(() => {
 onActivated(() => {
   console.log('[Dashboard] 组件激活')
 
-  // 启动热量模拟
-  startHeatSimulation()
-  
-  // 启动状态模拟
-  startStatusSimulation()
-
   // 自动重连（如果之前已连接）
   if (wasConnected.value) {
     console.log('[Dashboard] 自动重连视频源...')
     connect()
   }
+  
+  // 性能优化：不自动启动模拟，由用户或视频连接触发
 })
 
 onDeactivated(() => {
@@ -2486,8 +2515,6 @@ onDeactivated(() => {
 
   // 清理资源（保留 wasConnected 状态）
   cleanup()
-  stopHeatSimulation()
-  stopStatusSimulation()
 })
 </script>
 
@@ -2661,7 +2688,7 @@ onDeactivated(() => {
     <HudPanel
       title="本车状态"
       :team="selectedTeam"
-      :initial-style="{ bottom: '26px', right: '28px', width: '280px' }"
+      :initial-style="{ bottom: '26px', right: '28px', width: '320px' }"
     >
       <div class="robot-status-body">
         <!-- 血量显示 -->
@@ -3876,6 +3903,49 @@ onDeactivated(() => {
                 </div>
               </div>
 
+              <!-- 性能优化：HUD 模拟开关 -->
+              <div class="panel-section">
+                <h4 class="section-title">
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                  >
+                    <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
+                  </svg>
+                  性能优化
+                </h4>
+
+                <div class="toggle-option">
+                  <label class="toggle-label">
+                    <input
+                      type="checkbox"
+                      v-model="enableSimulation"
+                      class="toggle-input"
+                      @change="
+                        () => {
+                          if (enableSimulation) {
+                            startHeatSimulation()
+                            startStatusSimulation()
+                          } else {
+                            stopHeatSimulation()
+                            stopStatusSimulation()
+                          }
+                        }
+                      "
+                    />
+                    <span class="toggle-switch"></span>
+                    <span class="toggle-text">启用 HUD 动态模拟</span>
+                  </label>
+                  <div class="slider-hint">
+                    包括热量动画和状态模拟，关闭可大幅减少空闲时 CPU 占用
+                  </div>
+                </div>
+              </div>
+
               <div class="panel-section">
                 <h4 class="section-title">
                   <svg
@@ -4168,6 +4238,15 @@ onDeactivated(() => {
         </div>
       </div>
     </Transition>
+
+    <!-- 弹丸购买菜单 -->
+    <AmmoPurchaseMenu
+      v-if="isAmmoPurchaseVisible"
+      :current-ammo="remainingAmmo"
+      :exchangeable-ammo="exchangeableAmmo"
+      @purchase="handleAmmoPurchase"
+      @close="isAmmoPurchaseVisible = false"
+    />
   </div>
 </template>
 
