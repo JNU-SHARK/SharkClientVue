@@ -1,24 +1,19 @@
 Step1：用 AI 提取公共类型与常量（先拆基础层）
 1. AI 指令设计（复制到 Cline/Cursor）
 plaintext
-请分析Dashboard.vue的代码，完成以下任务：
-1. 提取所有TypeScript类型/接口（如VideoSource、DetectionResult、RobotConfig等），输出完整代码到src/components/Dashboard/types.ts；
-2. 提取所有常量（如DEFAULT_ROBOT_CONFIG、DEFAULT_UDP_PORT、SUPPORTED_COMMUNICATION_MODES等），输出完整代码到src/components/Dashboard/constants.ts；
-3. 确保类型/常量命名规范，带清晰注释。
+###########################################################################已进行的修改###########################################################################
 
 输出格式：
 先输出types.ts的完整代码，再输出constants.ts的完整代码，可直接复制到文件中。
 2. AI 输出校验（人工必做！）
-检查types.ts：是否包含所有接口（如EncodingConfig、CommunicationMode），类型定义是否与原文件一致；
-检查constants.ts：是否遗漏关键常量（如FRAME_PROCESS_THRESHOLD），常量值是否与原文件一致；
+################################################################################
+
+
 修复 AI 错误：若 AI 漏提某类型，手动补充（比如 AI 可能忽略CanvasConfig类型，需从原文件复制）。
 3. 原文件改造（AI + 人工）
 让 AI 在原Dashboard.vue中添加导入语句：
 plaintext
-请在Dashboard.vue的<script setup lang="ts">开头添加：
-- 从./components/Dashboard/types导入所有类型；
-- 从./components/Dashboard/constants导入所有常量；
-并删除原文件中重复的类型/常量定义。
+###################################################################################################
 三、Step2：用 AI 拆分功能子组件（按模块逐个拆）
 模块 1：VideoSourceManager.vue（视频源管理）
 AI 指令（精准拆分）

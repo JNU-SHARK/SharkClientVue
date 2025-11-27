@@ -11,22 +11,25 @@ import {
   benchmarkEncoding
 } from '../store/gpu-encoder'
 
-// ==================== 常量定义 ====================
-const DETECTION_WS_URL = 'ws://127.0.0.1:8000/ws/detect'
-const VIDEO_CONSTRAINTS = {
-  width: { ideal: 1280 },
-  height: { ideal: 720 }
-} as const
-const MAX_MUZZLE_HEAT = 100
-const RING_RADIUS = 36
-const HEAT_SIMULATION_INTERVAL = 200 // ms (优化：降低频率减少 CPU 占用)
-
-// 类型定义
-type VideoSource = 'camera' | 'file' | 'udp'
-type TabType = 'video' | 'network' | 'robot' | 'display'
-type DetectionServerStatus = 'stopped' | 'starting' | 'running' | 'error'
-type TeamType = 'red' | 'blue' | null
-type CommMode = 'websocket' | 'pipe' // 通信模式
+// 导入类型和常量
+import type {
+  VideoSource,
+  TabType,
+  DetectionServerStatus,
+  TeamType,
+  CommMode,
+  PipeServerStatus,
+  PerformancePreset,
+  UdpCodecType
+} from '../../../components/Dashboard/types'
+import {
+  DETECTION_WS_URL,
+  VIDEO_CONSTRAINTS,
+  MAX_MUZZLE_HEAT,
+  RING_RADIUS,
+  HEAT_SIMULATION_INTERVAL,
+  PERFORMANCE_PRESETS
+} from '../../../components/Dashboard/constants'
 
 // ==================== 状态管理 ====================
 // UI 状态
@@ -53,7 +56,6 @@ const ipAddress = ref('192.168.1.10')
 const serialPort = ref('COM3')
 
 // UDP 图传配置
-type UdpCodecType = 'mjpeg' | 'h264' | 'h265' | 'auto'
 const udpConfig = ref({
   host: '0.0.0.0', // 监听地址
   port: 5000, // UDP 端口
@@ -228,32 +230,9 @@ const crosshairConfig = ref<CrosshairConfig>({
 })
 
 // 性能预设模式
-type PerformancePreset = 'quality' | 'balanced' | 'performance' | 'ultra'
 const performancePreset = ref<PerformancePreset>('balanced')
 
 // 预设配置映射
-const PRESETS = {
-  quality: {
-    encode: { quality: 0.8, maxSize: 1280, enableDownsample: true },
-    detect: { armorConf: 0.2, carConf: 0.2, maxSize: 1280 },
-    desc: '高质量 (~20 FPS)'
-  },
-  balanced: {
-    encode: { quality: 0.6, maxSize: 960, enableDownsample: true },
-    detect: { armorConf: 0.25, carConf: 0.25, maxSize: 960 },
-    desc: '平衡模式 (~30 FPS)'
-  },
-  performance: {
-    encode: { quality: 0.5, maxSize: 640, enableDownsample: true },
-    detect: { armorConf: 0.3, carConf: 0.3, maxSize: 640 },
-    desc: '高性能 (~60 FPS)'
-  },
-  ultra: {
-    encode: { quality: 0.4, maxSize: 480, enableDownsample: true },
-    detect: { armorConf: 0.35, carConf: 0.35, maxSize: 480 },
-    desc: '极速模式 (~100+ FPS)'
-  }
-} as const
 
 // 检测参数配置
 const detectionConfig = ref({
@@ -280,7 +259,6 @@ const commMode = ref<CommMode>('websocket') // 默认使用 WebSocket
 const pipeConnected = ref(false) // Named Pipe 连接状态
 
 // Pipe 服务器状态
-type PipeServerStatus = 'stopped' | 'starting' | 'running' | 'error'
 const pipeServerStatus = ref<PipeServerStatus>('stopped')
 
 // 监听 Pipe 服务器状态变化
@@ -782,7 +760,7 @@ async function captureAndDetectViaPipe(): Promise<void> {
  * 应用性能预设
  */
 function applyPreset(preset: PerformancePreset): void {
-  const config = PRESETS[preset]
+  const config = PERFORMANCE_PRESETS[preset]
   performancePreset.value = preset
 
   // 应用编码配置
@@ -3963,7 +3941,7 @@ onDeactivated(() => {
 
                 <div class="preset-buttons">
                   <button
-                    v-for="(config, key) in PRESETS"
+                    v-for="(config, key) in PERFORMANCE_PRESETS"
                     :key="key"
                     class="preset-btn"
                     :class="{ active: performancePreset === key }"

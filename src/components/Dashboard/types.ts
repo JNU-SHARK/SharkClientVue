@@ -1,0 +1,196 @@
+/**
+ * Dashboard 组件类型定义
+ * 包含视频源、通信模式、检测状态等核心类型
+ */
+
+// ==================== 基础类型定义 ====================
+
+/**
+ * 视频源类型
+ */
+export type VideoSource = 'camera' | 'file' | 'udp'
+
+/**
+ * 标签页类型
+ */
+export type TabType = 'video' | 'network' | 'robot' | 'display'
+
+/**
+ * 检测服务器状态
+ */
+export type DetectionServerStatus = 'stopped' | 'starting' | 'running' | 'error'
+
+/**
+ * 队伍类型
+ */
+export type TeamType = 'red' | 'blue' | null
+
+/**
+ * 通信模式
+ */
+export type CommMode = 'websocket' | 'pipe'
+
+/**
+ * UDP 编码类型
+ */
+export type UdpCodecType = 'mjpeg' | 'h264' | 'h265' | 'auto'
+
+/**
+ * 性能预设类型
+ */
+export type PerformancePreset = 'quality' | 'balanced' | 'performance' | 'ultra'
+
+/**
+ * Pipe 服务器状态
+ */
+export type PipeServerStatus = 'stopped' | 'starting' | 'running' | 'error'
+
+// ==================== 配置接口定义 ====================
+
+/**
+ * UDP 配置接口
+ */
+export interface UdpConfig {
+  host: string
+  port: number
+  bufferSize: number
+  codec: UdpCodecType
+}
+
+/**
+ * UDP 统计信息接口
+ */
+export interface UdpStats {
+  receivedFrames: number
+  fps: number
+  bitrate: number
+  lastFrameTime: number
+}
+
+/**
+ * MQTT 配置接口
+ */
+export interface MqttConfig {
+  brokerUrl: string
+  clientId: string
+  username: string
+  password: string
+  topics: string[]
+}
+
+/**
+ * MQTT 消息接口
+ */
+export interface MqttMessage {
+  topic: string
+  messageType: string
+  data: object | string
+  timestamp: number
+}
+
+/**
+ * MQTT 统计信息接口
+ */
+export interface MqttStats {
+  messagesSent: number
+  messagesReceived: number
+  lastMessageTime: number
+}
+
+/**
+ * 检测配置接口
+ */
+export interface DetectionConfig {
+  armorConf: number
+  carConf: number
+  iouThreshold: number
+  maxSize: number
+  roiExpand: number
+}
+
+/**
+ * 编码配置接口
+ */
+export interface EncodeConfig {
+  quality: number
+  maxSize: number
+  enableDownsample: boolean
+}
+
+/**
+ * 检测统计信息接口
+ */
+export interface DetectionStats {
+  processingTime: number
+  inferenceTime: number
+  currentFPS: number
+  totalLatency: number
+  captureTime: number
+  encodeTime: number
+  networkTime: number
+  renderTime: number
+  lastUpdateTime: number
+}
+
+/**
+ * 视频尺寸接口
+ */
+export interface VideoSize {
+  width: number
+  height: number
+}
+
+/**
+ * 功率状态接口
+ */
+export interface PowerStatus {
+  mode: 'normal' | 'boost'
+  vehiclePower: number
+  chargingPower: number
+  boostPower: number
+  totalPower: number
+  maxPower: number
+  capacitorPercent: number
+}
+
+/**
+ * 性能预设配置接口
+ */
+export interface PerformancePresetConfig {
+  encode: {
+    quality: number
+    maxSize: number
+    enableDownsample: boolean
+  }
+  detect: {
+    armorConf: number
+    carConf: number
+    maxSize: number
+  }
+  desc: string
+}
+
+/**
+ * 编码选项接口
+ */
+export interface CodecOption {
+  value: string
+  label: string
+}
+
+// ==================== 外部导入类型 ====================
+
+/**
+ * 重新导出 DetectionOverlay 的 Detection 类型
+ */
+export type { Detection } from '../../renderer/src/components/DetectionOverlay.vue'
+
+/**
+ * 重新导出 CrosshairSettings 的 CrosshairConfig 类型
+ */
+export type { CrosshairConfig } from '../../renderer/src/components/CrosshairSettings.vue'
+
+/**
+ * 重新导出 CustomSelect 的 SelectOption 类型
+ */
+export type { SelectOption } from '../../renderer/src/components/CustomSelect.vue'
