@@ -131,10 +131,10 @@ function processDetections(detections: Detection[]): CarTrackData[] {
 
   cars.forEach((car, carIdx) => {
     // 找到该车辆 ROI 内置信度最高的装甲板
-    let bestArmor: Detection | null = null
+    let bestArmor: Detection | undefined = undefined
     let bestConfidence = 0
 
-    armors.forEach((armor) => {
+    for (const armor of armors) {
       // 如果装甲板有 parent_car_id，优先使用
       if (armor.parent_car_id !== undefined) {
         if (armor.parent_car_id === carIdx && armor.confidence > bestConfidence) {
@@ -145,17 +145,17 @@ function processDetections(detections: Detection[]): CarTrackData[] {
         bestArmor = armor
         bestConfidence = armor.confidence
       }
-    })
+    }
 
     // 确定车辆编号和队伍
     let carId = `C${carIdx + 1}` // 默认编号
     let team: 'red' | 'blue' | 'neutral' = 'neutral'
 
     if (bestArmor) {
-      carId = bestArmor.class_name.toUpperCase()
-      team = bestArmor.team
-        ? (bestArmor.team as 'red' | 'blue' | 'neutral')
-        : getTeamFromClassName(bestArmor.class_name)
+      carId = bestArmor!.class_name.toUpperCase()
+      team = bestArmor!.team
+        ? (bestArmor!.team as 'red' | 'blue' | 'neutral')
+        : getTeamFromClassName(bestArmor!.class_name)
     }
 
     const [x1, y1, x2, y2] = car.bbox
