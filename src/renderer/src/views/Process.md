@@ -25,23 +25,12 @@ AI 输出校验
 模块 2：DetectionService.vue（目标检测服务）
 AI 指令
 plaintext
-请拆分Dashboard.vue中的“目标检测服务模块”到src/components/Dashboard/DetectionService.vue，要求：
-1. 包含的功能：
-   - 通信初始化（initCommunication方法，支持WebSocket/Pipe）；
-   - 视频帧发送（sendFrame方法）；
-   - 检测结果接收（handleDetectionResult方法）；
-   - 帧处理流控（frameThrottle逻辑）；
-   - 对应的模板（通信状态显示、检测结果数量展示）；
-   - 相关样式（.detection-service类下的所有样式）。
-2. 组件内部状态：isCommunicationConnected、detectionResults、currentCommunicationMode；
-3. 接收props：videoSource（来自父组件的视频源信息）；
-4. 定义emits：detection-update（传递检测结果）；
-5. 导入types.ts中的DetectionResult、CommunicationMode类型，constants.ts中的相关常量；
-6. 输出完整的.vue文件代码。
+
 AI 输出校验
 通信逻辑：是否保留 WebSocket 的onopen/onmessage事件，Pipe 的connect逻辑；
 Props 定义：是否正确声明videoSource的类型（VideoSource）；
 流控逻辑：是否保留FRAME_PROCESS_THRESHOLD的使用，避免帧处理过载。
+
 模块 3：RobotStateManager.vue（机器人状态管理）
 AI 指令
 plaintext

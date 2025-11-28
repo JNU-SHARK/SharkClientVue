@@ -2,12 +2,12 @@
 import { ref, onMounted, onUnmounted, computed, onActivated, onDeactivated, inject, watch } from 'vue'
 import HudPanel from '../components/HudPanel.vue'
 import VideoSourceManager from '../components/Dashboard/VideoSourceManager.vue'
+import DetectionService from '../components/Dashboard/DetectionService.vue'
 import DetectionOverlay, { type Detection } from '../components/DetectionOverlay.vue'
 import CrosshairSettings, { type CrosshairConfig } from '../components/CrosshairSettings.vue'
 import CustomSelect, { type SelectOption } from '../components/CustomSelect.vue'
 import AmmoPurchaseMenu from '../components/AmmoPurchaseMenu.vue'
 import {
-  smartEncodeCanvasToJpeg,
   isWebCodecsSupported,
   benchmarkEncoding
 } from '../store/gpu-encoder'
@@ -21,10 +21,10 @@ import type {
   CommMode,
   PipeServerStatus,
   PerformancePreset,
-  UdpCodecType
+  UdpCodecType,
+  DetectionStats
 } from '../../../components/Dashboard/types'
 import {
-  DETECTION_WS_URL,
   VIDEO_CONSTRAINTS,
   MAX_MUZZLE_HEAT,
   RING_RADIUS,
@@ -257,7 +257,6 @@ const gpuSupported = ref(false)
 
 // 通信模式状态
 const commMode = ref<CommMode>('websocket') // 默认使用 WebSocket
-const pipeConnected = ref(false) // Named Pipe 连接状态
 
 // Pipe 服务器状态
 const pipeServerStatus = ref<PipeServerStatus>('stopped')
@@ -267,15 +266,14 @@ if (window.api?.pipeServer?.onStatusChanged) {
   window.api.pipeServer.onStatusChanged((status: string) => {
     console.log('[Dashboard] Pipe 服务器状态变化:', status)
     pipeServerStatus.value = status as PipeServerStatus
-    if (status === 'stopped' || status === 'error') {
-      pipeConnected.value = false
-    }
+    // 状态变化由 DetectionService 组件处理
   })
 }
 
 // 视频状态
 const videoEl = ref<HTMLVideoElement | null>(null)
 const tabsContentEl = ref<HTMLDivElement | null>(null) // 滚动容器 ref
+const detectionServiceRef = ref<InstanceType<typeof DetectionService> | null>(null) // 检测服务组件引用
 const videoStatus = ref('按 P 键打开菜单，选择视频源后连接')
 const cameraStatus = ref('未连接')
 const videoSource = ref<VideoSource>('camera')
@@ -357,17 +355,6 @@ const detections = ref<Detection[]>([])
 const videoSize = ref({ width: 0, height: 0 })
 const detectionFrameSize = ref({ width: 0, height: 0 }) // 新增: 检测帧尺寸
 const detectionServerStatus = ref<DetectionServerStatus>('stopped')
-let detectionFrameId: number | null = null
-let detectionWebSocket: WebSocket | null = null
-let wsReconnectTimer: number | null = null
-let isProcessingFrame = false // 流控标志：防止消息堆积
-
-// 复用对象 - 减少GC压力和内存分配
-let captureCanvas: HTMLCanvasElement | null = null
-let captureCtx: CanvasRenderingContext2D | null = null
-let lastCaptureWidth = 0
-let lastCaptureHeight = 0
-let configCache: { str: string; bytes: Uint8Array } | null = null // 配置缓存
 
 // 性能统计
 const detectionStats = ref({
@@ -381,8 +368,6 @@ const detectionStats = ref({
   renderTime: 0, // 渲染延迟 (ms)
   lastUpdateTime: 0 // 上次更新时间戳
 })
-let frameCount = 0
-let fpsStartTime = performance.now()
 
 // 监听主进程服务器状态变化
 if (window.api?.onPythonServerStatus) {
@@ -393,10 +378,9 @@ if (window.api?.onPythonServerStatus) {
     } else if (status === 'stopped') {
       detectionServerStatus.value = 'stopped'
       detectionEnabled.value = false
-      disconnectDetectionWebSocket()
-      if (detectionFrameId) {
-        cancelAnimationFrame(detectionFrameId)
-        detectionFrameId = null
+      // 通过 DetectionService 组件停止检测
+      if (detectionServiceRef.value) {
+        detectionServiceRef.value.stopDetection()
       }
       detections.value = []
     }
@@ -418,123 +402,39 @@ function handleVideoConnected(connected: boolean): void {
   }
 }
 
+// ==================== DetectionService 事件处理 ====================
 /**
- * 连接WebSocket检测服务
+ * 处理检测结果更新事件
  */
-const connectDetectionWebSocket = (): void => {
-  if (detectionWebSocket?.readyState === WebSocket.OPEN) {
-    console.log('[WebSocket] 已连接，无需重新连接')
-    return
-  }
-
-  console.log('[WebSocket] 开始连接检测服务...')
-
-  try {
-    detectionWebSocket = new WebSocket(DETECTION_WS_URL)
-    detectionWebSocket.binaryType = 'arraybuffer'
-
-    detectionWebSocket.onopen = () => {
-      console.log('[WebSocket] 连接成功')
-      if (wsReconnectTimer) {
-        clearTimeout(wsReconnectTimer)
-        wsReconnectTimer = null
-      }
-      // 连接成功后启动检测循环
-      startDetectionLoop()
-    }
-
-    detectionWebSocket.onmessage = (event) => {
-      try {
-        const result = JSON.parse(event.data)
-        const fetchEndTime = performance.now()
-
-        // 释放流控锁
-        isProcessingFrame = false
-
-        if (result.success && Array.isArray(result.detections)) {
-          const renderStart = performance.now()
-
-          // 更新检测帧尺寸
-          if (result.image_size) {
-            detectionFrameSize.value = {
-              width: result.image_size.width,
-              height: result.image_size.height
-            }
-          } else {
-            // 回退到视频尺寸
-            detectionFrameSize.value = {
-              width: videoSize.value.width,
-              height: videoSize.value.height
-            }
-          }
-
-          detections.value = result.detections
-          const renderEnd = performance.now()
-
-          // 更新性能统计
-          const endTime = performance.now()
-          detectionStats.value.inferenceTime = Math.round((result.inference_time || 0) * 1000)
-          detectionStats.value.networkTime = Math.round(
-            fetchEndTime - (detectionStats.value.lastUpdateTime || fetchEndTime)
-          )
-          detectionStats.value.renderTime = Math.round(renderEnd - renderStart)
-          detectionStats.value.totalLatency = Math.round(
-            endTime - (detectionStats.value.lastUpdateTime || endTime)
-          )
-          detectionStats.value.processingTime = detectionStats.value.totalLatency
-
-          // FPS计算
-          frameCount++
-          const now = performance.now()
-          if (now - fpsStartTime >= 1000) {
-            detectionStats.value.currentFPS = Math.round((frameCount * 1000) / (now - fpsStartTime))
-            frameCount = 0
-            fpsStartTime = now
-          }
-        } else if (!result.success) {
-          console.error('[WebSocket] 检测失败:', result.error)
-        }
-      } catch (error) {
-        console.error('[WebSocket] 解析结果失败:', error)
-        isProcessingFrame = false // 出错也要释放锁
-      }
-    }
-
-    detectionWebSocket.onerror = (error) => {
-      console.error('[WebSocket] 连接错误:', error)
-    }
-
-    detectionWebSocket.onclose = () => {
-      console.log('[WebSocket] 连接关闭')
-      detectionWebSocket = null
-
-      // 如果检测仍然启用，尝试3秒后重连
-      if (detectionEnabled.value) {
-        console.log('[WebSocket] 3秒后尝试重连...')
-        wsReconnectTimer = window.setTimeout(() => {
-          connectDetectionWebSocket()
-        }, 3000)
-      }
-    }
-  } catch (error) {
-    console.error('[WebSocket] 创建连接失败:', error)
-  }
+function handleDetectionUpdate(
+  newDetections: Detection[],
+  frameSize: { width: number; height: number }
+): void {
+  detections.value = newDetections
+  detectionFrameSize.value = frameSize
 }
 
 /**
- * 断开WebSocket连接
+ * 处理通信状态变化事件
+ * 状态由 DetectionService 内部管理，commConnected 计算属性自动获取
  */
-const disconnectDetectionWebSocket = (): void => {
-  if (wsReconnectTimer) {
-    clearTimeout(wsReconnectTimer)
-    wsReconnectTimer = null
-  }
+function handleCommunicationStatusChange(connected: boolean): void {
+  console.log('[Dashboard] 检测通信状态变化:', connected ? '已连接' : '已断开')
+}
 
-  if (detectionWebSocket) {
-    console.log('[WebSocket] 断开连接')
-    detectionWebSocket.close()
-    detectionWebSocket = null
-  }
+/**
+ * 处理服务器状态变化事件
+ */
+function handleServerStatusChange(status: DetectionServerStatus): void {
+  detectionServerStatus.value = status
+  console.log('[Dashboard] 检测服务器状态变化:', status)
+}
+
+/**
+ * 处理统计信息更新事件
+ */
+function handleStatsUpdate(stats: DetectionStats): void {
+  detectionStats.value = stats
 }
 
 // ==================== Pipe 服务器管理 ====================
@@ -583,179 +483,16 @@ const stopPipeServer = async (): Promise<void> => {
   if (!window.api?.pipeServer) return
 
   try {
-    // 先断开 Pipe 连接
-    await disconnectPipe()
+    // 通过 DetectionService 组件断开 Pipe 连接（如果有）
+    if (detectionServiceRef.value) {
+      await detectionServiceRef.value.disconnectCommunication()
+    }
 
     await window.api.pipeServer.stop()
     pipeServerStatus.value = 'stopped'
     console.log('[Pipe Server] 已停止')
   } catch (error) {
     console.error('[Pipe Server] 停止失败:', error)
-  }
-}
-
-// ==================== Named Pipe 通信相关 ====================
-/**
- * 连接到 Named Pipe 服务器
- */
-const connectPipe = async (): Promise<boolean> => {
-  if (!window.api?.shm) {
-    console.error('[Pipe] shm API 不可用')
-    return false
-  }
-
-  try {
-    console.log('[Pipe] 正在连接...')
-    const result = await window.api.shm.connect()
-    if (result.success) {
-      pipeConnected.value = true
-      console.log('[Pipe] 连接成功:', result.message)
-      return true
-    } else {
-      console.error('[Pipe] 连接失败:', result.error)
-      return false
-    }
-  } catch (error) {
-    console.error('[Pipe] 连接异常:', error)
-    return false
-  }
-}
-
-/**
- * 断开 Named Pipe 连接
- */
-const disconnectPipe = async (): Promise<void> => {
-  if (!window.api?.shm) return
-
-  try {
-    await window.api.shm.disconnect()
-    pipeConnected.value = false
-    console.log('[Pipe] 已断开连接')
-  } catch (error) {
-    console.error('[Pipe] 断开连接失败:', error)
-  }
-}
-
-/**
- * 通过 Named Pipe 发送帧进行检测 (JPEG 模式 + GPU编码)
- */
-async function captureAndDetectViaPipe(): Promise<void> {
-  const video = videoEl.value
-  if (!video || video.paused || video.ended) return
-
-  // 检查 Pipe 连接状态
-  if (!pipeConnected.value) return
-
-  // 流控：如果上一帧还在处理，跳过本帧
-  if (isProcessingFrame) return
-
-  try {
-    isProcessingFrame = true
-
-    const targetWidth = video.videoWidth || VIDEO_CONSTRAINTS.width.ideal
-    const targetHeight = video.videoHeight || VIDEO_CONSTRAINTS.height.ideal
-
-    // 复用 Canvas
-    if (!captureCanvas || lastCaptureWidth !== targetWidth || lastCaptureHeight !== targetHeight) {
-      captureCanvas = document.createElement('canvas')
-      captureCanvas.width = targetWidth
-      captureCanvas.height = targetHeight
-      captureCtx = captureCanvas.getContext('2d', {
-        alpha: false
-      })
-      lastCaptureWidth = targetWidth
-      lastCaptureHeight = targetHeight
-    }
-
-    if (!captureCtx) {
-      isProcessingFrame = false
-      return
-    }
-
-    videoSize.value = { width: targetWidth, height: targetHeight }
-
-    const captureStart = performance.now()
-    captureCtx.drawImage(video, 0, 0, targetWidth, targetHeight)
-    const captureEnd = performance.now()
-
-    // 使用 GPU 加速编码 + 下采样优化 (与 WebSocket 模式相同)
-    const { quality, maxSize, enableDownsample } = encodeConfig.value
-    const encodeStart = performance.now()
-    const blob = await smartEncodeCanvasToJpeg(captureCanvas, quality, maxSize, enableDownsample)
-    encodingMethod.value = gpuSupported.value ? 'gpu' : 'cpu'
-    const encodeEnd = performance.now()
-
-    const jpegData = new Uint8Array(await blob.arrayBuffer())
-
-    // 通过 IPC 发送到主进程的 Named Pipe 客户端
-    detectionStats.value.lastUpdateTime = performance.now()
-
-    const result = await window.api.shm.detect({
-      jpegData,
-      config: {
-        armorConf: detectionConfig.value.armorConf,
-        carConf: detectionConfig.value.carConf,
-        iouThreshold: detectionConfig.value.iouThreshold,
-        maxSize: detectionConfig.value.maxSize
-      }
-    })
-
-    const fetchEndTime = performance.now()
-    isProcessingFrame = false
-
-    if (result.success && result.detections) {
-      const renderStart = performance.now()
-
-      // 更新检测帧尺寸
-      if (result.image_size) {
-        detectionFrameSize.value = {
-          width: result.image_size.width,
-          height: result.image_size.height
-        }
-      } else {
-        // 回退到视频尺寸
-        detectionFrameSize.value = {
-          width: videoSize.value.width,
-          height: videoSize.value.height
-        }
-      }
-
-      detections.value = result.detections
-
-      const renderEnd = performance.now()
-
-      // 更新性能统计
-      detectionStats.value.inferenceTime = Math.round((result.inference_time || 0) * 1000)
-      detectionStats.value.captureTime = Math.round(captureEnd - captureStart)
-      detectionStats.value.encodeTime = Math.round(encodeEnd - encodeStart)
-      detectionStats.value.networkTime = Math.round(
-        (result.clientTotalTime || 0) - (result.inference_time || 0) * 1000
-      )
-      detectionStats.value.renderTime = Math.round(renderEnd - renderStart)
-      detectionStats.value.totalLatency = Math.round(fetchEndTime - captureStart)
-      detectionStats.value.processingTime = detectionStats.value.totalLatency
-
-      // FPS 计算
-      frameCount++
-      const now = performance.now()
-      if (now - fpsStartTime >= 1000) {
-        detectionStats.value.currentFPS = Math.round((frameCount * 1000) / (now - fpsStartTime))
-        frameCount = 0
-        fpsStartTime = now
-      }
-    } else if (!result.success) {
-      console.error('[Pipe] 检测失败:', result.error)
-    }
-  } catch (error) {
-    isProcessingFrame = false
-    console.warn('[Pipe] 检测请求失败:', error)
-  } finally {
-    // 无论成功或失败，只要检测开关仍然打开，就继续下一次请求
-    if (detectionEnabled.value && commMode.value === 'pipe') {
-      // 使用 requestAnimationFrame 调度下一次调用，以避免堆栈溢出
-      // 同时也让浏览器有机会渲染 UI
-      requestAnimationFrame(captureAndDetectViaPipe)
-    }
   }
 }
 
@@ -776,242 +513,24 @@ function applyPreset(preset: PerformancePreset): void {
   detectionConfig.value.carConf = config.detect.carConf
   detectionConfig.value.maxSize = config.detect.maxSize
 
-  // 清除配置缓存以应用新配置
-  configCache = null
-
   console.log(`[Dashboard] 切换到预设: ${preset} - ${config.desc}`)
 }
 
 /**
- * 切换目标检测功能
+ * 切换目标检测功能（委托给 DetectionService 组件）
  */
 async function toggleDetection(): Promise<void> {
-  if (detectionEnabled.value) {
-    stopDetection()
-  } else {
-    await startDetection()
-  }
+  // 切换父组件（Dashboard）的 detectionEnabled 状态，子组件通过 props.watch 响应
+  detectionEnabled.value = !detectionEnabled.value
 }
 
 /**
- * 停止检测
+ * 停止检测（委托给 DetectionService 组件）
  */
 function stopDetection(): void {
+  // 停止检测：切换父级状态为 false，子组件会通过 props.watch 停止检测
   detectionEnabled.value = false
-
-  // 根据通信模式断开连接
-  if (commMode.value === 'websocket') {
-    disconnectDetectionWebSocket()
-  } else {
-    disconnectPipe()
-  }
-
-  if (detectionFrameId) {
-    cancelAnimationFrame(detectionFrameId)
-    detectionFrameId = null
-  }
-  detections.value = []
-
-  // 重置性能统计
-  detectionStats.value = {
-    processingTime: 0,
-    inferenceTime: 0,
-    currentFPS: 0,
-    totalLatency: 0,
-    captureTime: 0,
-    encodeTime: 0,
-    networkTime: 0,
-    renderTime: 0,
-    lastUpdateTime: 0
-  }
-  frameCount = 0
-  fpsStartTime = performance.now()
-
-  console.log('[Dashboard] 检测已停止')
 }
-
-/**
- * 启动检测服务器和检测循环
- */
-async function startDetection(): Promise<void> {
-  try {
-    detectionServerStatus.value = 'starting'
-    const result = await window.api.detection.startServer()
-
-    if (result.success) {
-      detectionServerStatus.value = 'running'
-      detectionEnabled.value = true
-
-      // 根据通信模式连接并启动循环
-      if (commMode.value === 'websocket') {
-        // WebSocket 模式: 连接成功后，onopen 回调会启动循环
-        connectDetectionWebSocket()
-      } else {
-        // Named Pipe 模式: 连接成功后，直接启动循环
-        const pipeOk = await connectPipe()
-        if (pipeOk) {
-          startDetectionLoop()
-        } else {
-          console.warn('[Dashboard] Pipe 连接失败，回退到 WebSocket')
-          commMode.value = 'websocket'
-          connectDetectionWebSocket()
-        }
-      }
-
-      console.log('[Dashboard] 检测服务启动成功，通信模式:', commMode.value)
-    } else {
-      detectionServerStatus.value = 'error'
-      videoStatus.value = '检测服务启动失败'
-      console.error('[Dashboard] 检测服务启动失败:', result)
-    }
-  } catch (error) {
-    console.error('[Dashboard] 启动检测服务失败:', error)
-    detectionServerStatus.value = 'error'
-    videoStatus.value = `检测服务错误: ${error instanceof Error ? error.message : '未知错误'}`
-  }
-}
-
-/**
- * 启动检测循环
- */
-function startDetectionLoop(): void {
-  if (detectionFrameId) {
-    cancelAnimationFrame(detectionFrameId)
-    detectionFrameId = null
-  }
-
-  const loop = (): void => {
-    // 根据通信模式选择检测方法
-    if (commMode.value === 'pipe' && pipeConnected.value) {
-      // Pipe 模式使用 "请求-响应" 循环，由 captureAndDetectViaPipe 自身驱动
-      captureAndDetectViaPipe()
-    } else {
-      // WebSocket 模式仍然可以使用 requestAnimationFrame
-      captureAndDetect()
-      if (detectionEnabled.value) {
-        detectionFrameId = requestAnimationFrame(loop)
-      }
-    }
-  }
-
-  // 启动第一次循环
-  loop()
-  console.log('[Dashboard] 检测循环已启动，模式:', commMode.value)
-}
-
-/**
- * 捕获当前帧并发送到检测服务器
- */
-async function captureAndDetect(): Promise<void> {
-  const video = videoEl.value
-  if (!video || video.paused || video.ended) return
-
-  // 检查WebSocket连接状态
-  if (!detectionWebSocket || detectionWebSocket.readyState !== WebSocket.OPEN) {
-    return
-  }
-
-  // 流控：如果上一帧还在处理，跳过本帧
-  if (isProcessingFrame) {
-    return
-  }
-
-  try {
-    // 标记开始处理
-    isProcessingFrame = true
-
-    const targetWidth = video.videoWidth || VIDEO_CONSTRAINTS.width.ideal
-    const targetHeight = video.videoHeight || VIDEO_CONSTRAINTS.height.ideal
-
-    // 复用 Canvas（避免每帧创建新对象）
-    if (!captureCanvas || lastCaptureWidth !== targetWidth || lastCaptureHeight !== targetHeight) {
-      captureCanvas = document.createElement('canvas')
-      captureCanvas.width = targetWidth
-      captureCanvas.height = targetHeight
-      captureCtx = captureCanvas.getContext('2d', {
-        willReadFrequently: false,
-        alpha: false // 不需要透明通道
-      })
-      lastCaptureWidth = targetWidth
-      lastCaptureHeight = targetHeight
-    }
-
-    if (!captureCtx) {
-      console.warn('[Dashboard] 无法获取 Canvas 2D 上下文')
-      isProcessingFrame = false
-      return
-    }
-
-    // 更新视频尺寸（用于绘制）
-    videoSize.value = { width: targetWidth, height: targetHeight }
-
-    const captureStart = performance.now()
-    captureCtx.drawImage(video, 0, 0, targetWidth, targetHeight)
-    const captureEnd = performance.now()
-
-    // 从配置中获取编码参数
-    const { quality, maxSize, enableDownsample } = encodeConfig.value
-
-    // 转换为 JPEG Blob - 使用GPU加速编码 + 下采样优化
-    const encodeStart = performance.now()
-    const blob = await smartEncodeCanvasToJpeg(captureCanvas, quality, maxSize, enableDownsample)
-    encodingMethod.value = gpuSupported.value ? 'gpu' : 'cpu'
-    const encodeEnd = performance.now()
-
-    // 准备配置JSON（缓存避免重复序列化）
-    const configObj = {
-      armor_conf: detectionConfig.value.armorConf,
-      car_conf: detectionConfig.value.carConf,
-      iou_threshold: detectionConfig.value.iouThreshold,
-      max_size: detectionConfig.value.maxSize,
-      roi_expand: detectionConfig.value.roiExpand
-    }
-    const configStr = JSON.stringify(configObj)
-
-    // 只在配置变化时重新编码
-    if (!configCache || configCache.str !== configStr) {
-      configCache = {
-        str: configStr,
-        bytes: new TextEncoder().encode(configStr)
-      }
-    }
-
-    // 读取JPEG二进制数据
-    const jpegArrayBuffer = await blob.arrayBuffer()
-    const jpegBytes = new Uint8Array(jpegArrayBuffer)
-
-    // 构建消息：[4字节配置长度][配置JSON][JPEG数据]
-    const messageSize = 4 + configCache.bytes.length + jpegBytes.length
-    const message = new Uint8Array(messageSize)
-    const view = new DataView(message.buffer)
-
-    // 写入配置长度（小端序）
-    view.setUint32(0, configCache.bytes.length, true)
-
-    // 写入配置JSON
-    message.set(configCache.bytes, 4)
-
-    // 写入JPEG数据
-    message.set(jpegBytes, 4 + configCache.bytes.length)
-
-    // 发送二进制消息
-    detectionStats.value.lastUpdateTime = performance.now()
-    detectionWebSocket.send(message.buffer)
-
-    // 更新统计（捕获和编码）
-    detectionStats.value.captureTime = Math.round(captureEnd - captureStart)
-    detectionStats.value.encodeTime = Math.round(encodeEnd - encodeStart)
-  } catch (error) {
-    // 释放流控锁
-    isProcessingFrame = false
-
-    // 静默失败，避免日志刷屏
-    if (error instanceof Error && !error.message.includes('Failed to fetch')) {
-      console.warn('[Dashboard] 检测请求失败:', error)
-    }
-  }
-}
-// ==================== 结束 ====================
 
 // ==================== 摄像头设备管理 ====================
 /**
@@ -1321,12 +840,9 @@ const latencyClass = computed(() => {
   return 'text-danger' // 红色：较差
 })
 
-// 通信连接状态（用于 UI 显示）
+// 通信连接状态（用于 UI 显示）- 由 DetectionService 管理
 const commConnected = computed(() => {
-  if (commMode.value === 'pipe') {
-    return pipeConnected.value
-  }
-  return detectionWebSocket !== null && detectionWebSocket.readyState === WebSocket.OPEN
+  return detectionServiceRef.value?.isConnected() ?? false
 })
 
 // ==================== WebRTC 控制 ====================
@@ -2504,6 +2020,22 @@ onDeactivated(() => {
 
 <template>
   <div class="dashboard-root">
+    <!-- 检测服务组件（内部管理检测通信） -->
+    <DetectionService
+      ref="detectionServiceRef"
+      :video-source="videoSource"
+      :video-element="videoEl"
+      :detection-config="detectionConfig"
+      :encode-config="encodeConfig"
+      :communication-mode="commMode"
+      :enabled="detectionEnabled"
+      style="display: none"
+      @detection-update="handleDetectionUpdate"
+      @communication-status-change="handleCommunicationStatusChange"
+      @server-status-change="handleServerStatusChange"
+      @stats-update="handleStatsUpdate"
+    />
+
     <main class="video-stream-area">
       <video ref="videoEl" class="video-stream" autoplay playsinline muted></video>
 
@@ -2611,9 +2143,21 @@ onDeactivated(() => {
         </div>
         <div class="status-row">
           <span>检测:</span>
-          <span class="value status-badge status-badge-with-dot" :class="detectionStatusClass">
+          <span
+            class="value status-badge status-badge-with-dot"
+            :class="detectionStatusClass"
+            title="按 D 切换检测"
+          >
             {{ detectionStatusText }}
           </span>
+          <button
+            class="detection-toggle-button"
+            title="按 D 切换检测"
+            :aria-pressed="detectionEnabled"
+            @click="toggleDetection"
+          >
+            {{ detectionEnabled ? '停止' : '启动' }}
+          </button>
         </div>
         <div class="status-row">
           <span>通信:</span> <span class="value status-badge status-active">良好</span>
