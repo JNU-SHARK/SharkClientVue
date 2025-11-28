@@ -51,18 +51,8 @@ Props 接收：是否正确处理detectionResults的变化（如检测到目标�
 模块 4：PerformanceOptimizer.vue（性能优化）
 AI 指令
 plaintext
-请拆分Dashboard.vue中的“性能优化模块”到src/components/Dashboard/PerformanceOptimizer.vue，要求：
-1. 包含的功能：
-   - Canvas初始化（initCanvas方法）；
-   - GPU编码配置（toggleGpuAcceleration方法）；
-   - 帧优化处理（optimizeFrame方法）；
-   - 基准测试（runBenchmark方法）；
-   - 对应的模板（Canvas容器、性能指标展示、GPU开关）；
-   - 相关样式（.performance-optimizer类下的所有样式）。
-2. 组件内部状态：encodingConfig、canvasRef、benchmarkResult；
-3. 接收props：videoFrame（来自父组件的视频帧数据）；
-4. 导入types.ts中的EncodingConfig类型，constants.ts中的DEFAULT_ENCODING_CONFIG常量；
-5. 输出完整的.vue文件代码。
+
+
 AI 输出校验
 Canvas 逻辑：是否保留canvasRef的初始化和帧绘制逻辑；
 性能逻辑：是否保留requestAnimationFrame的使用，避免卡顿。

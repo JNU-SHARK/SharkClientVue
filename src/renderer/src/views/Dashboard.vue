@@ -4,14 +4,11 @@ import HudPanel from '../components/HudPanel.vue'
 import VideoSourceManager from '../components/Dashboard/VideoSourceManager.vue'
 import DetectionService from '../components/Dashboard/DetectionService.vue'
 import RobotStateManager from '../components/Dashboard/RobotStateManager.vue'
+import PerformanceOptimizer from '../components/Dashboard/PerformanceOptimizer.vue'
 import DetectionOverlay, { type Detection } from '../components/DetectionOverlay.vue'
 import CrosshairSettings, { type CrosshairConfig } from '../components/CrosshairSettings.vue'
 import CustomSelect, { type SelectOption } from '../components/CustomSelect.vue'
 import AmmoPurchaseMenu from '../components/AmmoPurchaseMenu.vue'
-import {
-  isWebCodecsSupported,
-  benchmarkEncoding
-} from '../store/gpu-encoder'
 
 // 导入类型和常量
 import type {
@@ -154,9 +151,8 @@ const encodeConfig = ref({
   enableDownsample: true // 启用下采样
 })
 
-// 编码方式状态
+// 编码方式状态（由 PerformanceOptimizer 组件同步）
 const encodingMethod = ref<'gpu' | 'cpu'>('cpu')
-const gpuSupported = ref(false)
 
 // 通信模式状态
 const commMode = ref<CommMode>('websocket') // 默认使用 WebSocket
@@ -178,6 +174,7 @@ const videoEl = ref<HTMLVideoElement | null>(null)
 const tabsContentEl = ref<HTMLDivElement | null>(null) // 滚动容器 ref
 const detectionServiceRef = ref<InstanceType<typeof DetectionService> | null>(null) // 检测服务组件引用
 const robotStateRef = ref<InstanceType<typeof RobotStateManager> | null>(null) // 机器人状态组件引用
+const performanceOptimizerRef = ref<InstanceType<typeof PerformanceOptimizer> | null>(null) // 性能优化组件引用
 const videoStatus = ref('按 P 键打开菜单，选择视频源后连接')
 const cameraStatus = ref('未连接')
 const videoSource = ref<VideoSource>('camera')
@@ -198,60 +195,6 @@ const webrtcConnectedClients = ref(0)
 let rtcPeerConnections: Map<string, RTCPeerConnection> = new Map()
 
 // 文件选择由 VideoSourceManager 子组件管理（若需要，父组件仍可通过 window.api 调用）
-
-/**
- * 运行编码性能测试
- */
-const runEncodingBenchmark = async (): Promise<void> => {
-  if (!videoEl.value) {
-    console.warn('[性能测试] 没有可用的视频元素')
-    return
-  }
-
-  try {
-    // 创建测试Canvas
-    const canvas = document.createElement('canvas')
-    const ctx = canvas.getContext('2d')
-    if (!ctx) {
-      console.error('[性能测试] 无法创建Canvas上下文')
-      return
-    }
-
-    // 设置Canvas尺寸
-    canvas.width = videoEl.value.videoWidth || 1280
-    canvas.height = videoEl.value.videoHeight || 720
-
-    // 绘制当前视频帧
-    ctx.drawImage(videoEl.value, 0, 0, canvas.width, canvas.height)
-
-    // 运行性能测试
-    console.log('[性能测试] 开始编码性能基准测试...')
-    const results = await benchmarkEncoding(canvas, 10) // 10次迭代
-
-    // 显示结果
-    if (results.gpuTime > 0) {
-      console.log(`[性能测试] 测试完成:
-        GPU编码: ${results.gpuTime.toFixed(2)}ms
-        CPU编码: ${results.cpuTime.toFixed(2)}ms
-        加速比: ${results.speedup.toFixed(2)}x`)
-    } else {
-      console.log(`[性能测试] 测试完成:
-        CPU编码: ${results.cpuTime.toFixed(2)}ms
-        GPU编码: 不支持`)
-    }
-
-    alert(
-      `性能测试完成！\n\n${
-        results.gpuTime > 0
-          ? `GPU编码: ${results.gpuTime.toFixed(2)}ms\nCPU编码: ${results.cpuTime.toFixed(2)}ms\n加速比: ${results.speedup.toFixed(2)}x`
-          : `CPU编码: ${results.cpuTime.toFixed(2)}ms\nGPU编码: 不支持`
-      }`
-    )
-  } catch (error) {
-    console.error('[性能测试] 测试失败:', error)
-    alert('性能测试失败，请查看控制台日志')
-  }
-}
 
 // ==================== 目标检测相关 ====================
 const detectionEnabled = ref(false)
@@ -386,6 +329,27 @@ function handleRobotStatusSync(status: {
   hasCapacitor: boolean
 }): void {
   updateRobotStatus(status)
+}
+
+// ==================== PerformanceOptimizer 事件处理 ====================
+
+/**
+ * 处理编码方式变更事件
+ */
+function handleEncodingMethodChange(method: 'gpu' | 'cpu'): void {
+  console.log('[Dashboard] 编码方式变更:', method)
+  encodingMethod.value = method
+}
+
+/**
+ * 运行编码性能测试（委托给 PerformanceOptimizer 组件）
+ */
+const runEncodingBenchmark = async (): Promise<void> => {
+  if (!performanceOptimizerRef.value) {
+    console.warn('[性能测试] PerformanceOptimizer 组件未就绪')
+    return
+  }
+  performanceOptimizerRef.value.runBenchmark()
 }
 
 // ==================== Pipe 服务器管理 ====================
@@ -1609,13 +1573,8 @@ let mqttBrokerStatusCleanup: (() => void) | null = null
 onMounted(async () => {
   console.log('[Dashboard] 组件已挂载')
 
-  // 检查GPU编码支持
-  gpuSupported.value = isWebCodecsSupported()
-  console.log('[Dashboard] GPU编码支持:', gpuSupported.value)
-
-  // 根据GPU支持情况设置默认编码方式
-  encodingMethod.value = gpuSupported.value ? 'gpu' : 'cpu'
-  console.log('[Dashboard] 默认编码方式:', encodingMethod.value)
+  // GPU 编码支持检查由 PerformanceOptimizer 组件自动处理
+  // 并通过 @encoding-method-change 事件同步回 Dashboard
 
   // 同步服务器状态
   try {
@@ -1816,6 +1775,14 @@ onDeactivated(() => {
       @communication-status-change="handleCommunicationStatusChange"
       @server-status-change="handleServerStatusChange"
       @stats-update="handleStatsUpdate"
+    />
+
+    <!-- 性能优化组件（GPU编码、基准测试） -->
+    <PerformanceOptimizer
+      ref="performanceOptimizerRef"
+      :video-element="videoEl"
+      style="display: none"
+      @encoding-method-change="handleEncodingMethodChange"
     />
 
     <main class="video-stream-area">
