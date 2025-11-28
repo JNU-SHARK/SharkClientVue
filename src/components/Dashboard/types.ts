@@ -178,6 +178,54 @@ export interface CodecOption {
   label: string
 }
 
+// ==================== 全局配置接口 ====================
+
+/**
+ * 全局配置接口
+ * 统一管理 Dashboard 中的所有配置状态
+ */
+export interface GlobalConfig {
+  /** 编码配置 */
+  encode: EncodeConfig
+  /** 检测配置 */
+  detection: DetectionConfig
+  /** UDP 图传配置 */
+  udp: UdpConfig
+  /** MQTT 通信配置 */
+  mqtt: MqttConfig
+  /** 通信模式 */
+  commMode: CommMode
+  /** 性能预设 */
+  performancePreset: PerformancePreset
+  /** 编码方式 */
+  encodingMethod: 'gpu' | 'cpu'
+  /** GPU 支持状态 */
+  gpuSupported: boolean
+}
+
+/**
+ * 全局状态接口
+ * 统一管理 Dashboard 中的所有运行时状态
+ */
+export interface GlobalState {
+  /** 视频源类型 */
+  videoSource: VideoSource
+  /** 视频是否已连接 */
+  videoConnected: boolean
+  /** 检测是否启用 */
+  detectionEnabled: boolean
+  /** 检测服务器状态 */
+  detectionServerStatus: DetectionServerStatus
+  /** Pipe 服务器状态 */
+  pipeServerStatus: PipeServerStatus
+  /** UDP 流状态 */
+  udpStreamStatus: 'disconnected' | 'connecting' | 'connected' | 'error'
+  /** MQTT 连接状态 */
+  mqttStatus: 'disconnected' | 'connecting' | 'connected' | 'error'
+  /** 通信连接状态 */
+  commConnected: boolean
+}
+
 // ==================== 外部导入类型 ====================
 
 /**

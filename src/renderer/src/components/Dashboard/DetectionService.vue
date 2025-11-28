@@ -161,6 +161,16 @@ const emit = defineEmits<{
   (e: 'stats-update', stats: DetectionStats): void
 }>()
 
+// ==================== Pinia Store 集成 ====================
+import { useDashboardStore } from '../../store/modules/dashboard'
+const store = useDashboardStore()
+
+// 同步状态到 store 的辅助函数
+function syncToStore(): void {
+  store.updateDetections(detectionResults.value, detectionFrameSize.value)
+  store.updateDetectionStats(detectionStats.value)
+}
+
 // ==================== 内部状态 ====================
 // 通信状态
 const isCommunicationConnected = ref(false)
@@ -420,12 +430,14 @@ async function disconnectPipe(): Promise<void> {
 async function startDetection(): Promise<void> {
   try {
     detectionServerStatus.value = 'starting'
+    store.setDetectionServerStatus('starting')
     emit('server-status-change', 'starting')
 
     const result = await window.api.detection.startServer()
 
     if (result.success) {
       detectionServerStatus.value = 'running'
+      store.setDetectionServerStatus('running')
       emit('server-status-change', 'running')
       detectionEnabled.value = true
 
@@ -446,12 +458,14 @@ async function startDetection(): Promise<void> {
       console.log('[DetectionService] 检测服务启动成功，通信模式:', currentCommunicationMode.value)
     } else {
       detectionServerStatus.value = 'error'
+      store.setDetectionServerStatus('error')
       emit('server-status-change', 'error')
       console.error('[DetectionService] 检测服务启动失败:', result)
     }
   } catch (error) {
     console.error('[DetectionService] 启动检测服务失败:', error)
     detectionServerStatus.value = 'error'
+    store.setDetectionServerStatus('error')
     emit('server-status-change', 'error')
   }
 }
@@ -747,7 +761,10 @@ function handleWebSocketMessage(event: MessageEvent): void {
       // FPS 计算
       updateFPS()
 
-      // 发射事件
+      // 同步到 Pinia store
+      syncToStore()
+
+      // 发射事件（保持向后兼容）
       emit('detection-update', detectionResults.value, detectionFrameSize.value)
       emit('stats-update', { ...detectionStats.value })
     } else if (!result.success) {
@@ -810,7 +827,10 @@ function handleDetectionResult(
   // FPS 计算
   updateFPS()
 
-  // 发射事件
+  // 同步到 Pinia store
+  syncToStore()
+
+  // 发射事件（保持向后兼容）
   emit('detection-update', detectionResults.value, detectionFrameSize.value)
   emit('stats-update', { ...detectionStats.value })
 }

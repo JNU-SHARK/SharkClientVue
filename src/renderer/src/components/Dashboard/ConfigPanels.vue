@@ -22,7 +22,15 @@
  */
 
 import { ref, watch, onMounted } from 'vue'
-import type { CommMode, EncodeConfig, PipeServerStatus } from '../../../../components/Dashboard/types'
+import type {
+  CommMode,
+  EncodeConfig,
+  PipeServerStatus
+} from '../../../../components/Dashboard/types'
+
+// ==================== Pinia Store 集成 ====================
+import { useDashboardStore } from '../../store/modules/dashboard'
+const store = useDashboardStore()
 
 // ==================== Props 定义 ====================
 const props = withDefaults(
@@ -81,6 +89,7 @@ const tempEncodeConfig = ref<EncodeConfig>({
 watch(tempCommMode, (newMode) => {
   console.log('[ConfigPanels] 通信模式变更:', newMode)
   emit('comm-mode-change', newMode)
+  store.setCommMode(newMode)
 })
 
 /**
@@ -91,6 +100,7 @@ watch(
   (newConfig) => {
     console.log('[ConfigPanels] 编码配置变更:', newConfig)
     emit('encode-config-change', { ...newConfig })
+    store.updateEncodeConfig({ ...newConfig })
   },
   { deep: true }
 )
@@ -145,6 +155,7 @@ function handleEncodingConfigChange(key: keyof EncodeConfig, value: number | boo
 function requestStartPipeServer(): void {
   console.log('[ConfigPanels] 请求启动 Pipe 服务器')
   emit('start-pipe-server')
+  store.setPipeServerStatus('starting')
 }
 
 /**
@@ -153,6 +164,7 @@ function requestStartPipeServer(): void {
 function requestStopPipeServer(): void {
   console.log('[ConfigPanels] 请求停止 Pipe 服务器')
   emit('stop-pipe-server')
+  // 停止时由父组件在实际停止后设置状态为 'stopped'
 }
 
 // ==================== 暴露方法给父组件 ====================
@@ -344,7 +356,9 @@ onMounted(() => {
           max="0.9"
           step="0.1"
           class="slider"
-          @input="handleEncodingConfigChange('quality', Number(($event.target as HTMLInputElement).value))"
+          @input="
+            handleEncodingConfigChange('quality', Number(($event.target as HTMLInputElement).value))
+          "
         />
         <div class="slider-hint">降低质量可减少编码时间和网络传输</div>
       </div>
@@ -362,7 +376,9 @@ onMounted(() => {
           max="1280"
           step="160"
           class="slider"
-          @input="handleEncodingConfigChange('maxSize', Number(($event.target as HTMLInputElement).value))"
+          @input="
+            handleEncodingConfigChange('maxSize', Number(($event.target as HTMLInputElement).value))
+          "
         />
         <div class="slider-hint">编码前下采样尺寸，降低可大幅提升性能</div>
       </div>
@@ -374,7 +390,12 @@ onMounted(() => {
             type="checkbox"
             :checked="tempEncodeConfig.enableDownsample"
             class="toggle-input"
-            @change="handleEncodingConfigChange('enableDownsample', ($event.target as HTMLInputElement).checked)"
+            @change="
+              handleEncodingConfigChange(
+                'enableDownsample',
+                ($event.target as HTMLInputElement).checked
+              )
+            "
           />
           <span class="toggle-switch"></span>
           <span class="toggle-text">启用下采样</span>
@@ -441,7 +462,10 @@ onMounted(() => {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 10px;
   cursor: pointer;
-  transition: background 0.25s, border-color 0.25s, box-shadow 0.25s;
+  transition:
+    background 0.25s,
+    border-color 0.25s,
+    box-shadow 0.25s;
 }
 
 .comm-mode-card input[type='radio'] {
@@ -500,7 +524,9 @@ onMounted(() => {
 
 .mode-icon svg {
   opacity: 0.6;
-  transition: opacity 0.25s, stroke 0.25s;
+  transition:
+    opacity 0.25s,
+    stroke 0.25s;
 }
 
 .comm-mode-card:hover .mode-icon svg {
@@ -644,7 +670,10 @@ onMounted(() => {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.2s, border-color 0.2s, opacity 0.2s;
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    opacity 0.2s;
 }
 
 .server-btn.start {
@@ -717,7 +746,9 @@ onMounted(() => {
   background: #60a5fa;
   border-radius: 50%;
   cursor: pointer;
-  transition: transform 0.15s, box-shadow 0.15s;
+  transition:
+    transform 0.15s,
+    box-shadow 0.15s;
 }
 
 .slider::-webkit-slider-thumb:hover {

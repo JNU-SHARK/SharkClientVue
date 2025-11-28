@@ -1,27 +1,24 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, onActivated, onDeactivated, inject } from 'vue'
+import { storeToRefs } from 'pinia'
 import HudPanel from '../components/HudPanel.vue'
 import VideoSourceManager from '../components/Dashboard/VideoSourceManager.vue'
 import DetectionService from '../components/Dashboard/DetectionService.vue'
 import RobotStateManager from '../components/Dashboard/RobotStateManager.vue'
 import PerformanceOptimizer from '../components/Dashboard/PerformanceOptimizer.vue'
 import ConfigPanels from '../components/Dashboard/ConfigPanels.vue'
-import DetectionOverlay, { type Detection } from '../components/DetectionOverlay.vue'
+import DetectionOverlay from '../components/DetectionOverlay.vue'
 import CrosshairSettings, { type CrosshairConfig } from '../components/CrosshairSettings.vue'
 import CustomSelect, { type SelectOption } from '../components/CustomSelect.vue'
 import AmmoPurchaseMenu from '../components/AmmoPurchaseMenu.vue'
 
+// 导入 Pinia Store
+import { useDashboardStore } from '../store'
+
 // 导入类型和常量
 import type {
-  VideoSource,
-  TabType,
-  DetectionServerStatus,
-  TeamType,
-  CommMode,
   PipeServerStatus,
-  PerformancePreset,
-  UdpCodecType,
-  DetectionStats
+  PerformancePreset
 } from '../../../components/Dashboard/types'
 import {
   VIDEO_CONSTRAINTS,
@@ -31,16 +28,103 @@ import {
   PERFORMANCE_PRESETS
 } from '../../../components/Dashboard/constants'
 
-// ==================== 状态管理 ====================
-// UI 状态
-const isSettingsVisible = ref(false)
-const isCrosshairSettingsVisible = ref(false)
-const isAmmoPurchaseVisible = ref(false) // 弹丸购买菜单可见性
-const exchangeableAmmo = ref(100) // 可兑换弹量
-const activeTab = ref<TabType>('video')
+// ==================== Pinia Store ====================
+const store = useDashboardStore()
 
-// HUD 交互模式：默认 false（控制模式，鼠标用于控制机器人），true 时释放鼠标与 HUD 交互
-const isHudInteractive = ref(false)
+// 使用 storeToRefs 解构响应式状态（保持 ref 特性）
+const {
+  // UI 状态
+  isSettingsVisible,
+  isCrosshairSettingsVisible,
+  isAmmoPurchaseVisible,
+  activeTab,
+  isHudInteractive,
+  // 视频状态
+  videoStatus,
+  cameraStatus,
+  videoSource,
+  videoFilePath,
+  selectedCameraId,
+  isConnecting,
+  wasConnected,
+  // 检测状态
+  detectionEnabled,
+  detectionServerStatus,
+  detectionStats,
+  detections,
+  detectionFrameSize,
+  // UDP 状态
+  udpStreamStatus,
+  udpStats,
+  // MQTT 状态
+  mqttStatus,
+  mqttMessages,
+  mqttStats,
+  useLocalBroker,
+  localBrokerPort,
+  localBrokerStatus,
+  // Pipe 服务器状态
+  pipeServerStatus,
+  // 机器人状态
+  robotTypes,
+  selectedRobot,
+  remainingAmmo,
+  exchangeableAmmo,
+  // 性能状态
+  enableSimulation,
+  performancePreset,
+  // WebRTC 分发状态
+  webrtcDistributeEnabled,
+  webrtcSignalingStatus,
+  webrtcSignalingAddress,
+  webrtcConnectedClients,
+  // 全局配置
+  globalConfig
+} = storeToRefs(store)
+
+// 计算属性直接从 store 获取
+// 注意: 直接解构 computed 会失去响应性，需要通过包装保持响应式
+const {
+  selectedTeam,
+  cameraStatusClass,
+  detectionStatusText,
+  detectionStatusClass,
+  latencyClass,
+  commConnected,
+  // Actions
+  updateMqttConfig
+} = store
+
+// 需要响应式的 computed，通过包装保持响应性
+const encodingMethod = computed(() => store.encodingMethod)
+const commMode = computed(() => store.commMode)
+
+// 配置对象需要保持响应式（用于传递给子组件和 v-model 绑定）
+// 使用 computed 包装，在 script 中需要用 .value 访问
+const encodeConfig = computed({
+  get: () => store.encodeConfig,
+  set: (val) => {
+    store.encodeConfig = val
+  }
+})
+const detectionConfig = computed({
+  get: () => store.detectionConfig,
+  set: (val) => {
+    store.detectionConfig = val
+  }
+})
+const udpConfig = computed({
+  get: () => store.udpConfig,
+  set: (val) => {
+    store.udpConfig = val
+  }
+})
+const mqttConfig = computed({
+  get: () => store.mqttConfig,
+  set: (val) => {
+    store.mqttConfig = val
+  }
+})
 
 // Inject status bar methods from parent
 const statusBarMethods = inject('statusBarMethods', {
@@ -49,64 +133,17 @@ const statusBarMethods = inject('statusBarMethods', {
 })
 
 // 注入全局机器人状态更新方法（与 StatusBar 共享）
-const updateRobotStatus = inject<(updates: Record<string, unknown>) => void>('updateRobotStatus', () => {})
+const updateRobotStatus = inject<(updates: Record<string, unknown>) => void>(
+  'updateRobotStatus',
+  () => {}
+)
 
-// 网络配置
+// 网络配置（本地保留，不在 store 中）
 const ipAddress = ref('192.168.1.10')
 const serialPort = ref('COM3')
 
-// UDP 图传配置
-const udpConfig = ref({
-  host: '0.0.0.0', // 监听地址
-  port: 5000, // UDP 端口
-  bufferSize: 65536, // 缓冲区大小 (64KB)
-  codec: 'auto' as UdpCodecType // 编码类型: 'mjpeg' | 'h264' | 'h265' | 'auto'
-})
-const udpStreamStatus = ref<'disconnected' | 'connecting' | 'connected' | 'error'>('disconnected')
-const udpStats = ref({
-  receivedFrames: 0,
-  fps: 0,
-  bitrate: 0,
-  lastFrameTime: 0
-})
-
-// MQTT 配置
-const mqttConfig = ref({
-  brokerUrl: 'mqtt://192.168.1.1:1883',
-  clientId: '',
-  username: '',
-  password: '',
-  topics: ['sharkclient/#']
-})
-const mqttStatus = ref<'disconnected' | 'connecting' | 'connected' | 'error'>('disconnected')
-const mqttMessages = ref<
-  Array<{
-    topic: string
-    messageType: string
-    data: object | string
-    timestamp: number
-  }>
->([])
-const maxMqttMessages = 50 // 最多保留的消息数量
-
-// MQTT 统计信息
-const mqttStats = ref({
-  messagesSent: 0,
-  messagesReceived: 0,
-  lastMessageTime: 0
-})
-
-// 本地 MQTT Broker
-const useLocalBroker = ref(false)
-const localBrokerPort = ref(1883)
-const localBrokerStatus = ref<'stopped' | 'starting' | 'running' | 'error'>('stopped')
-
-// 性能优化：模拟开关（默认关闭，减少空闲时 CPU 占用）
-const enableSimulation = ref(false)
-
-// 机器人配置
-const robotTypes = ref<string[]>([])
-const selectedRobot = ref('')
+// 最大 MQTT 消息数量常量
+const maxMqttMessages = 50
 
 // --- 机器人配置系统（由 RobotStateManager 组件管理，此处仅保留必要的引用）---
 import type { RobotConfigFile, RobotConfigResult } from '../../../preload/index.d'
@@ -115,7 +152,7 @@ const robotConfig = ref<RobotConfigFile | null>(null)
 const currentRobotConfig = ref<RobotConfigResult | null>(null)
 // --- 结束 ---
 
-// 准星配置
+// 准星配置（本地保留，UI 特定配置）
 const crosshairConfig = ref<CrosshairConfig>({
   style: 'cross',
   color: '#00ff0d',
@@ -131,105 +168,40 @@ const crosshairConfig = ref<CrosshairConfig>({
   opacity: 0.85
 })
 
-// 性能预设模式
-const performancePreset = ref<PerformancePreset>('balanced')
-
-// 预设配置映射
-
-// 检测参数配置
-const detectionConfig = ref({
-  armorConf: 0.25, // 装甲板置信度阈值
-  carConf: 0.25, // 车辆置信度阈值
-  iouThreshold: 0.45, // NMS IoU阈值
-  maxSize: 960, // 服务器端降采样
-  roiExpand: 0.15 // ROI扩展比例 (15%)
-})
-
-// 客户端编码配置
-const encodeConfig = ref({
-  quality: 0.6, // JPEG质量 (降低以提升性能)
-  maxSize: 960, // 编码前下采样尺寸
-  enableDownsample: true // 启用下采样
-})
-
-// 编码方式状态（由 PerformanceOptimizer 组件同步）
-const encodingMethod = ref<'gpu' | 'cpu'>('cpu')
-// GPU 支持状态（由 PerformanceOptimizer 组件同步）
-const gpuSupported = ref(false)
-
-// 通信模式状态
-const commMode = ref<CommMode>('websocket') // 默认使用 WebSocket
-
-// Pipe 服务器状态
-const pipeServerStatus = ref<PipeServerStatus>('stopped')
-
 // 监听 Pipe 服务器状态变化
 if (window.api?.pipeServer?.onStatusChanged) {
   window.api.pipeServer.onStatusChanged((status: string) => {
     console.log('[Dashboard] Pipe 服务器状态变化:', status)
-    pipeServerStatus.value = status as PipeServerStatus
-    // 状态变化由 DetectionService 组件处理
+    store.setPipeServerStatus(status as PipeServerStatus)
   })
 }
 
-// 视频状态
+// 视频状态（本地 DOM 引用）
 const videoEl = ref<HTMLVideoElement | null>(null)
-const tabsContentEl = ref<HTMLDivElement | null>(null) // 滚动容器 ref
-const detectionServiceRef = ref<InstanceType<typeof DetectionService> | null>(null) // 检测服务组件引用
-const robotStateRef = ref<InstanceType<typeof RobotStateManager> | null>(null) // 机器人状态组件引用
-const performanceOptimizerRef = ref<InstanceType<typeof PerformanceOptimizer> | null>(null) // 性能优化组件引用
-const configPanelsRef = ref<InstanceType<typeof ConfigPanels> | null>(null) // 配置面板组件引用
-const videoStatus = ref('按 P 键打开菜单，选择视频源后连接')
-const cameraStatus = ref('未连接')
-const videoSource = ref<VideoSource>('camera')
-const videoFilePath = ref('e:\\download\\QQ20251121-132437.mp4')
+const tabsContentEl = ref<HTMLDivElement | null>(null)
+const detectionServiceRef = ref<InstanceType<typeof DetectionService> | null>(null)
+const robotStateRef = ref<InstanceType<typeof RobotStateManager> | null>(null)
+const performanceOptimizerRef = ref<InstanceType<typeof PerformanceOptimizer> | null>(null)
+const configPanelsRef = ref<InstanceType<typeof ConfigPanels> | null>(null)
 const cameraDevices = ref<MediaDeviceInfo[]>([])
-const selectedCameraId = ref('')
-const isConnecting = ref(false)
-const wasConnected = ref(false)
 
-// WebRTC 分发状态（仅用于网络分发，本地不使用 WebRTC）
+// WebRTC 分发连接管理（本地变量）
 let localStream: MediaStream | null = null
-const webrtcDistributeEnabled = ref(false)
-const webrtcSignalingStatus = ref<'stopped' | 'starting' | 'running' | 'error'>('stopped')
-const webrtcSignalingAddress = ref('')
-const webrtcConnectedClients = ref(0)
-
-// WebRTC 分发连接管理
 let rtcPeerConnections: Map<string, RTCPeerConnection> = new Map()
 
-// 文件选择由 VideoSourceManager 子组件管理（若需要，父组件仍可通过 window.api 调用）
-
 // ==================== 目标检测相关 ====================
-const detectionEnabled = ref(false)
-const detections = ref<Detection[]>([])
+// detections 和 detectionFrameSize 现在从 Pinia store 获取
 const videoSize = ref({ width: 0, height: 0 })
-const detectionFrameSize = ref({ width: 0, height: 0 }) // 新增: 检测帧尺寸
-const detectionServerStatus = ref<DetectionServerStatus>('stopped')
-
-// 性能统计
-const detectionStats = ref({
-  processingTime: 0, // 单次处理时间 (ms)
-  inferenceTime: 0, // 服务器推理时间 (ms)
-  currentFPS: 0, // 当前实际 FPS
-  totalLatency: 0, // 总延迟 (ms)
-  captureTime: 0, // 帧捕获时间 (ms)
-  encodeTime: 0, // JPEG编码时间 (ms)
-  networkTime: 0, // 网络往返时间 (ms)
-  renderTime: 0, // 渲染延迟 (ms)
-  lastUpdateTime: 0 // 上次更新时间戳
-})
 
 // 监听主进程服务器状态变化
 if (window.api?.onPythonServerStatus) {
   window.api.onPythonServerStatus((status: string) => {
     console.log('[Dashboard] 服务器状态变化:', status)
     if (status === 'running') {
-      detectionServerStatus.value = 'running'
+      store.setDetectionServerStatus('running')
     } else if (status === 'stopped') {
-      detectionServerStatus.value = 'stopped'
-      detectionEnabled.value = false
-      // 通过 DetectionService 组件停止检测
+      store.setDetectionServerStatus('stopped')
+      store.setDetectionEnabled(false)
       if (detectionServiceRef.value) {
         detectionServiceRef.value.stopDetection()
       }
@@ -246,73 +218,25 @@ function handleVideoConnected(connected: boolean): void {
       videoSource.value === 'camera'
         ? '摄像头 (直连)'
         : videoSource.value === 'file'
-        ? '视频文件播放中'
-        : `UDP (${udpConfig.value.port})`
+          ? '视频文件播放中'
+          : `UDP (${udpConfig.value.port})`
   } else {
     cameraStatus.value = '未连接'
   }
 }
 
 // ==================== DetectionService 事件处理 ====================
-/**
- * 处理检测结果更新事件
- */
-function handleDetectionUpdate(
-  newDetections: Detection[],
-  frameSize: { width: number; height: number }
-): void {
-  detections.value = newDetections
-  detectionFrameSize.value = frameSize
-}
+// 注意: 子组件现在直接同步状态到 Pinia store，以下处理函数仅用于日志记录
 
 /**
- * 处理通信状态变化事件
- * 状态由 DetectionService 内部管理，commConnected 计算属性自动获取
+ * 处理通信状态变化事件（仅日志）
  */
 function handleCommunicationStatusChange(connected: boolean): void {
   console.log('[Dashboard] 检测通信状态变化:', connected ? '已连接' : '已断开')
 }
 
-/**
- * 处理服务器状态变化事件
- */
-function handleServerStatusChange(status: DetectionServerStatus): void {
-  detectionServerStatus.value = status
-  console.log('[Dashboard] 检测服务器状态变化:', status)
-}
-
-/**
- * 处理统计信息更新事件
- */
-function handleStatsUpdate(stats: DetectionStats): void {
-  detectionStats.value = stats
-}
-
 // ==================== RobotStateManager 事件处理 ====================
-
-/**
- * 处理机器人等级变化事件
- */
-function handleRobotLevelChange(level: number): void {
-  console.log('[Dashboard] 机器人等级变化:', level)
-  robotLevel.value = level
-}
-
-/**
- * 处理机器人血量变化事件
- */
-function handleRobotHealthChange(health: number, maxHealth: number): void {
-  robotHealth.value = health
-  robotMaxHealth.value = maxHealth
-}
-
-/**
- * 处理机器人能量变化事件
- */
-function handleRobotEnergyChange(buffer: number, capacitor: number): void {
-  bufferEnergy.value = buffer
-  capacitorEnergy.value = capacitor
-}
+// 注意: 子组件现在直接同步状态到 Pinia store
 
 /**
  * 处理机器人配置加载事件
@@ -336,32 +260,7 @@ function handleRobotStatusSync(status: {
 }
 
 // ==================== PerformanceOptimizer 事件处理 ====================
-
-/**
- * 处理编码方式变更事件
- */
-function handleEncodingMethodChange(method: 'gpu' | 'cpu'): void {
-  console.log('[Dashboard] 编码方式变更:', method)
-  encodingMethod.value = method
-}
-
-/**
- * 处理 GPU 支持状态变更事件
- */
-function handleGpuSupportChange(supported: boolean): void {
-  console.log('[Dashboard] GPU 支持变更:', supported)
-  gpuSupported.value = supported
-  // 同步编码方式（如果 GPU 支持则从子组件读取编码方式）
-  if (supported && performanceOptimizerRef.value) {
-    try {
-      encodingMethod.value = performanceOptimizerRef.value.getEncodingMethod()
-    } catch (err) {
-      // ignore
-    }
-  } else if (!supported) {
-    encodingMethod.value = 'cpu'
-  }
-}
+// 注意: 子组件现在直接同步状态到 Pinia store
 
 /**
  * 运行编码性能测试（委托给 PerformanceOptimizer 组件）
@@ -375,24 +274,7 @@ const runEncodingBenchmark = async (): Promise<void> => {
 }
 
 // ==================== ConfigPanels 事件处理 ====================
-
-/**
- * 处理通信模式变更事件
- */
-function handleCommModeChange(mode: CommMode): void {
-  console.log('[Dashboard] 通信模式变更:', mode)
-  commMode.value = mode
-}
-
-/**
- * 处理编码配置变更事件
- */
-function handleEncodeConfigChange(config: { quality: number; maxSize: number; enableDownsample: boolean }): void {
-  console.log('[Dashboard] 编码配置变更:', config)
-  encodeConfig.value.quality = config.quality
-  encodeConfig.value.maxSize = config.maxSize
-  encodeConfig.value.enableDownsample = config.enableDownsample
-}
+// 注意: 子组件现在直接同步状态到 Pinia store
 
 // ==================== Pipe 服务器管理 ====================
 /**
@@ -455,20 +337,27 @@ const stopPipeServer = async (): Promise<void> => {
 
 /**
  * 应用性能预设
+ * 更新 globalConfig 中的编码和检测配置
  */
 function applyPreset(preset: PerformancePreset): void {
   const config = PERFORMANCE_PRESETS[preset]
   performancePreset.value = preset
+  globalConfig.value.performancePreset = preset
 
-  // 应用编码配置
-  encodeConfig.value.quality = config.encode.quality
-  encodeConfig.value.maxSize = config.encode.maxSize
-  encodeConfig.value.enableDownsample = config.encode.enableDownsample
+  // 应用编码配置到 globalConfig
+  globalConfig.value.encode = {
+    quality: config.encode.quality,
+    maxSize: config.encode.maxSize,
+    enableDownsample: config.encode.enableDownsample
+  }
 
-  // 应用检测配置
-  detectionConfig.value.armorConf = config.detect.armorConf
-  detectionConfig.value.carConf = config.detect.carConf
-  detectionConfig.value.maxSize = config.detect.maxSize
+  // 应用检测配置到 globalConfig
+  globalConfig.value.detection = {
+    ...globalConfig.value.detection,
+    armorConf: config.detect.armorConf,
+    carConf: config.detect.carConf,
+    maxSize: config.detect.maxSize
+  }
 
   console.log(`[Dashboard] 切换到预设: ${preset} - ${config.desc}`)
 }
@@ -521,16 +410,6 @@ async function loadCameraDevices(): Promise<void> {
 const muzzleHeat = ref(0)
 let heatTimer: number | null = null
 
-// 本车状态信息（由 RobotStateManager 组件管理，此处仅保留用于同步的引用）
-const robotHealth = ref(200) // 当前血量
-const robotMaxHealth = ref(200) // 最大血量
-const robotLevel = ref(1) // 车辆等级 (1-maxLevel)
-const remainingAmmo = ref(500) // 剩余发弹量
-
-// 能量系统（由 RobotStateManager 组件管理）
-const capacitorEnergy = ref(0) // 超级电容当前能量 (J)
-const bufferEnergy = ref(60) // 当前缓冲能量 (J)
-
 /**
  * 热量百分比 (0-1)
  */
@@ -576,63 +455,6 @@ function stopHeatSimulation(): void {
     muzzleHeat.value = 0
   }
 }
-
-// ==================== 计算属性 ====================
-/**
- * 根据机器人名称判断所属队伍
- */
-const selectedTeam = computed<TeamType>(() => {
-  const name = selectedRobot.value
-  if (name.includes('红')) return 'red'
-  if (name.includes('蓝')) return 'blue'
-  return null
-})
-
-const cameraStatusClass = computed(() => {
-  const status = cameraStatus.value
-  if (status.includes('WebRTC') || status.includes('播放中')) return 'status-active'
-  if (status.includes('未连接')) return 'status-idle'
-  if (status.includes('错误') || status.includes('失败')) return 'status-error'
-  return 'status-warning'
-})
-
-const detectionStatusText = computed(() => {
-  // 根据通信模式选择正确的服务器状态
-  const serverStatus =
-    commMode.value === 'pipe' ? pipeServerStatus.value : detectionServerStatus.value
-
-  if (serverStatus === 'stopped') return '服务未启动'
-  if (serverStatus === 'starting') return '服务启动中...'
-  if (serverStatus === 'error') return '服务异常'
-  if (detectionEnabled.value) return `运行中 (检测${detections.value.length}个)`
-  return '服务已启动'
-})
-
-const detectionStatusClass = computed(() => {
-  // 根据通信模式选择正确的服务器状态
-  const serverStatus =
-    commMode.value === 'pipe' ? pipeServerStatus.value : detectionServerStatus.value
-
-  if (serverStatus === 'stopped') return 'status-idle'
-  if (serverStatus === 'starting') return 'status-loading'
-  if (serverStatus === 'error') return 'status-error'
-  if (detectionEnabled.value) return 'status-active'
-  return 'status-warning'
-})
-
-// 延迟颜色类
-const latencyClass = computed(() => {
-  const latency = detectionStats.value.totalLatency
-  if (latency < 100) return 'text-success' // 绿色：优秀
-  if (latency < 200) return 'text-info' // 蓝色：良好
-  if (latency < 300) return 'text-warning' // 黄色：一般
-  return 'text-danger' // 红色：较差
-})
-
-// 通信连接状态（用于 UI 显示）- 由 DetectionService 管理
-const commConnected = computed(() => {
-  return detectionServiceRef.value?.isConnected() ?? false
-})
 
 // ==================== WebRTC 控制 ====================
 /**
@@ -1005,7 +827,7 @@ async function startLocalBroker(): Promise<void> {
 
       // 如果勾选了使用本地 Broker，自动更新连接地址
       if (useLocalBroker.value) {
-        mqttConfig.value.brokerUrl = `mqtt://127.0.0.1:${localBrokerPort.value}`
+        updateMqttConfig({ brokerUrl: `mqtt://127.0.0.1:${localBrokerPort.value}` })
       }
     } else {
       localBrokerStatus.value = 'error'
@@ -1616,21 +1438,7 @@ onMounted(async () => {
   console.log('[Dashboard] 组件已挂载')
 
   // GPU 编码支持检查由 PerformanceOptimizer 组件自动处理
-  // 并通过 @encoding-method-change 事件同步回 Dashboard
-
-  // Fallback 同步：如果 PerformanceOptimizer 已就绪，从子组件读取初始值
-  if (performanceOptimizerRef.value) {
-    try {
-      const initialEnc = performanceOptimizerRef.value.getEncodingMethod()
-      const initialGpu = performanceOptimizerRef.value.isGpuSupported()
-      encodingMethod.value = initialEnc
-      gpuSupported.value = initialGpu
-      console.log('[Dashboard] 从 PerformanceOptimizer 同步初始编码方式:', initialEnc)
-      console.log('[Dashboard] 从 PerformanceOptimizer 同步 GPU 支持:', initialGpu)
-    } catch (e) {
-      // 忽略：子组件可能尚未暴露方法
-    }
-  }
+  // 子组件会在 onMounted 中直接同步状态到 Pinia store
 
   // 同步服务器状态
   try {
@@ -1682,7 +1490,13 @@ onMounted(async () => {
   // 监听 MQTT 消息
   if (window.api?.mqtt?.onMessage) {
     mqttMessageCleanup = window.api.mqtt.onMessage(
-      (data: { topic: string; messageType: string; data: object | string; raw: string; timestamp: number }) => {
+      (data: {
+        topic: string
+        messageType: string
+        data: object | string
+        raw: string
+        timestamp: number
+      }) => {
         console.log('[MQTT] 收到消息:', data.topic, data.data)
         mqttStats.value.messagesReceived++
         mqttStats.value.lastMessageTime = Date.now()
@@ -1803,7 +1617,7 @@ onActivated(() => {
     console.log('[Dashboard] 自动重连视频源...')
     connect()
   }
-  
+
   // 性能优化：不自动启动模拟，由用户或视频连接触发
 })
 
@@ -1817,7 +1631,7 @@ onDeactivated(() => {
 
 <template>
   <div class="dashboard-root">
-    <!-- 检测服务组件（内部管理检测通信） -->
+    <!-- 检测服务组件（内部管理检测通信，状态直接同步到 Pinia store） -->
     <DetectionService
       ref="detectionServiceRef"
       :video-source="videoSource"
@@ -1827,19 +1641,14 @@ onDeactivated(() => {
       :communication-mode="commMode"
       :enabled="detectionEnabled"
       style="display: none"
-      @detection-update="handleDetectionUpdate"
       @communication-status-change="handleCommunicationStatusChange"
-      @server-status-change="handleServerStatusChange"
-      @stats-update="handleStatsUpdate"
     />
 
-    <!-- 性能优化组件（GPU编码、基准测试） -->
+    <!-- 性能优化组件（GPU编码、基准测试，状态直接同步到 Pinia store） -->
     <PerformanceOptimizer
       ref="performanceOptimizerRef"
       :video-element="videoEl"
       style="display: none"
-      @encoding-method-change="handleEncodingMethodChange"
-  @gpu-support-change="handleGpuSupportChange"
     />
 
     <main class="video-stream-area">
@@ -1938,110 +1747,118 @@ onDeactivated(() => {
     <!-- HUD 层：默认不可交互（控制模式），在设置菜单中开启编辑模式 -->
     <div class="hud-layer" :class="{ interactive: isHudInteractive }">
       <HudPanel
-      title="模块状态"
-      :team="selectedTeam"
-      :initial-style="{ bottom: '26px', left: '28px', width: '320px' }"
-    >
-      <div class="small-body">
-        <div class="status-row">
-          <span>相机:</span>
-          <span class="value status-badge" :class="cameraStatusClass">{{ cameraStatus }}</span>
-        </div>
-        <div class="status-row">
-          <span>检测:</span>
-          <span
-            class="value status-badge status-badge-with-dot"
-            :class="detectionStatusClass"
-            title="按 D 切换检测"
-          >
-            {{ detectionStatusText }}
-          </span>
-          <button
-            class="detection-toggle-button"
-            title="按 D 切换检测"
-            :aria-pressed="detectionEnabled"
-            @click="toggleDetection"
-          >
-            {{ detectionEnabled ? '停止' : '启动' }}
-          </button>
-        </div>
-        <div class="status-row">
-          <span>通信:</span> <span class="value status-badge status-active">良好</span>
-        </div>
-        <div class="status-row"><span>电源:</span> <span class="value">84%</span></div>
-
-        <!-- 性能统计（仅在检测运行时显示） -->
-        <template v-if="detectionEnabled && detectionStats.currentFPS > 0">
-          <div class="status-divider"></div>
+        title="模块状态"
+        :team="selectedTeam"
+        :initial-style="{ bottom: '26px', left: '28px', width: '320px' }"
+      >
+        <div class="small-body">
           <div class="status-row">
-            <span>处理FPS:</span>
-            <span class="value text-success">{{ detectionStats.currentFPS }}</span>
+            <span>相机:</span>
+            <span class="value status-badge" :class="cameraStatusClass">{{ cameraStatus }}</span>
           </div>
           <div class="status-row">
-            <span>总延迟:</span>
-            <span class="value" :class="latencyClass">{{ detectionStats.totalLatency }}ms</span>
-          </div>
-          <div class="status-divider"></div>
-          <div class="status-row status-detail">
-            <span>├ 帧捕获:</span>
-            <span class="value">{{ detectionStats.captureTime }}ms</span>
-          </div>
-          <div class="status-row status-detail">
-            <span>├ JPEG编码:</span>
-            <span class="value">{{ detectionStats.encodeTime }}ms</span>
-          </div>
-          <div class="status-row status-detail">
-            <span>├ 编码方式:</span>
-            <span class="value" :class="encodingMethod === 'gpu' ? 'text-success' : 'text-warning'">
-              {{ encodingMethod === 'gpu' ? 'GPU加速' : 'CPU编码' }}
-              {{ commMode === 'pipe' ? ' (Pipe)' : '' }}
+            <span>检测:</span>
+            <span
+              class="value status-badge status-badge-with-dot"
+              :class="detectionStatusClass"
+              title="按 D 切换检测"
+            >
+              {{ detectionStatusText }}
             </span>
+            <button
+              class="detection-toggle-button"
+              title="按 D 切换检测"
+              :aria-pressed="detectionEnabled"
+              @click="toggleDetection"
+            >
+              {{ detectionEnabled ? '停止' : '启动' }}
+            </button>
           </div>
-          <div class="status-row status-detail">
-            <span>├ 通信模式:</span>
-            <span class="value" :class="commMode === 'pipe' ? 'text-success' : 'text-info'">
-              {{ commMode === 'pipe' ? 'Named Pipe' : 'WebSocket' }}
-            </span>
+          <div class="status-row">
+            <span>通信:</span> <span class="value status-badge status-active">良好</span>
           </div>
-          <div class="status-row status-detail">
-            <span>├ 网络传输:</span>
-            <span class="value">{{ detectionStats.networkTime }}ms</span>
-          </div>
-          <div class="status-row status-detail">
-            <span>├ AI推理:</span>
-            <span class="value text-info">{{ detectionStats.inferenceTime }}ms</span>
-          </div>
-          <div class="status-row status-detail">
-            <span>└ 结果渲染:</span>
-            <span class="value">{{ detectionStats.renderTime }}ms</span>
-          </div>
-        </template>
-      </div>
-    </HudPanel>
+          <div class="status-row"><span>电源:</span> <span class="value">84%</span></div>
 
-    <!-- 本车状态面板 - 使用 RobotStateManager 组件 -->
-    <HudPanel
-      title="本车状态"
-      :team="selectedTeam"
-      :initial-style="{ bottom: '26px', right: '28px', width: '320px' }"
-    >
-      <RobotStateManager
-        ref="robotStateRef"
-        :robot-name="selectedRobot"
-        :detection-results="detections"
-        :enable-simulation="enableSimulation"
-        @level-change="handleRobotLevelChange"
-        @health-change="handleRobotHealthChange"
-        @energy-change="handleRobotEnergyChange"
-        @config-loaded="handleRobotConfigLoaded"
-        @status-sync="handleRobotStatusSync"
-      />
-    </HudPanel>
+          <!-- 性能统计（仅在检测运行时显示） -->
+          <template v-if="detectionEnabled && detectionStats.currentFPS > 0">
+            <div class="status-divider"></div>
+            <div class="status-row">
+              <span>处理FPS:</span>
+              <span class="value text-success">{{ detectionStats.currentFPS }}</span>
+            </div>
+            <div class="status-row">
+              <span>总延迟:</span>
+              <span class="value" :class="latencyClass">{{ detectionStats.totalLatency }}ms</span>
+            </div>
+            <div class="status-divider"></div>
+            <div class="status-row status-detail">
+              <span>├ 帧捕获:</span>
+              <span class="value">{{ detectionStats.captureTime }}ms</span>
+            </div>
+            <div class="status-row status-detail">
+              <span>├ JPEG编码:</span>
+              <span class="value">{{ detectionStats.encodeTime }}ms</span>
+            </div>
+            <div class="status-row status-detail">
+              <span>├ 编码方式:</span>
+              <span
+                class="value"
+                :class="encodingMethod === 'gpu' ? 'text-success' : 'text-warning'"
+              >
+                {{ encodingMethod === 'gpu' ? 'GPU加速' : 'CPU编码' }}
+                {{ commMode === 'pipe' ? ' (Pipe)' : '' }}
+              </span>
+            </div>
+            <div class="status-row status-detail">
+              <span>├ 通信模式:</span>
+              <span class="value" :class="commMode === 'pipe' ? 'text-success' : 'text-info'">
+                {{ commMode === 'pipe' ? 'Named Pipe' : 'WebSocket' }}
+              </span>
+            </div>
+            <div class="status-row status-detail">
+              <span>├ 网络传输:</span>
+              <span class="value">{{ detectionStats.networkTime }}ms</span>
+            </div>
+            <div class="status-row status-detail">
+              <span>├ AI推理:</span>
+              <span class="value text-info">{{ detectionStats.inferenceTime }}ms</span>
+            </div>
+            <div class="status-row status-detail">
+              <span>└ 结果渲染:</span>
+              <span class="value">{{ detectionStats.renderTime }}ms</span>
+            </div>
+          </template>
+        </div>
+      </HudPanel>
+
+      <!-- 本车状态面板 - 使用 RobotStateManager 组件 -->
+      <HudPanel
+        title="本车状态"
+        :team="selectedTeam"
+        :initial-style="{ bottom: '26px', right: '28px', width: '320px' }"
+      >
+        <!-- RobotStateManager 状态直接同步到 Pinia store -->
+        <RobotStateManager
+          ref="robotStateRef"
+          :robot-name="selectedRobot"
+          :detection-results="detections"
+          :enable-simulation="enableSimulation"
+          @config-loaded="handleRobotConfigLoaded"
+          @status-sync="handleRobotStatusSync"
+        />
+      </HudPanel>
 
       <!-- HUD 编辑模式指示器 -->
       <Transition name="fade">
         <div v-if="isHudInteractive" class="hud-edit-indicator">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
             <rect x="3" y="3" width="7" height="7"></rect>
             <rect x="14" y="3" width="7" height="7"></rect>
             <rect x="14" y="14" width="7" height="7"></rect>
@@ -2051,7 +1868,8 @@ onDeactivated(() => {
           <span class="hint">ESC 退出</span>
         </div>
       </Transition>
-    </div><!-- 结束 hud-layer -->
+    </div>
+    <!-- 结束 hud-layer -->
 
     <Transition name="modal-fade">
       <div v-if="isSettingsVisible" class="modal-backdrop" @click="isSettingsVisible = false">
@@ -2392,11 +2210,7 @@ onDeactivated(() => {
                 <div class="local-broker-section">
                   <div class="form-item checkbox-item">
                     <label class="checkbox-label">
-                      <input
-                        type="checkbox"
-                        v-model="useLocalBroker"
-                        @change="toggleLocalBroker"
-                      />
+                      <input type="checkbox" v-model="useLocalBroker" @change="toggleLocalBroker" />
                       <span>使用本地 Broker</span>
                     </label>
                   </div>
@@ -2985,7 +2799,7 @@ onDeactivated(() => {
                 </div>
               </div>
 
-              <!-- 配置面板组件：通信模式 + 图像编码配置 -->
+              <!-- 配置面板组件：通信模式 + 图像编码配置（状态直接同步到 Pinia store） -->
               <ConfigPanels
                 ref="configPanelsRef"
                 :default-comm-mode="commMode"
@@ -2993,8 +2807,6 @@ onDeactivated(() => {
                 :pipe-server-status="pipeServerStatus"
                 :comm-connected="commConnected"
                 :encoding-method="encodingMethod"
-                @comm-mode-change="handleCommModeChange"
-                @encode-config-change="handleEncodeConfigChange"
                 @start-pipe-server="startPipeServer"
                 @stop-pipe-server="stopPipeServer"
               />
@@ -3018,12 +2830,19 @@ onDeactivated(() => {
             </div>
             <div class="footer-actions">
               <!-- HUD 编辑模式切换 -->
-              <button 
+              <button
                 class="modal-button-secondary hud-edit-btn"
                 :class="{ active: isHudInteractive }"
                 @click="isHudInteractive = !isHudInteractive"
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
                   <rect x="3" y="3" width="7" height="7"></rect>
                   <rect x="14" y="3" width="7" height="7"></rect>
                   <rect x="14" y="14" width="7" height="7"></rect>
@@ -3034,10 +2853,7 @@ onDeactivated(() => {
               <button class="modal-button-secondary" @click="isSettingsVisible = false">
                 关闭
               </button>
-              <button
-                class="modal-button-primary"
-                @click="handleConnectAndClose"
-              >
+              <button class="modal-button-primary" @click="handleConnectAndClose">
                 <svg
                   width="16"
                   height="16"
@@ -3155,7 +2971,8 @@ onDeactivated(() => {
 }
 
 @keyframes pulse-glow {
-  0%, 100% {
+  0%,
+  100% {
     box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
   }
   50% {
@@ -3457,7 +3274,9 @@ onDeactivated(() => {
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
-  transition: color 0.2s, background 0.2s;
+  transition:
+    color 0.2s,
+    background 0.2s;
   position: relative;
   border-radius: 8px 8px 0 0;
 }
@@ -3570,7 +3389,10 @@ onDeactivated(() => {
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 10px;
   cursor: pointer;
-  transition: background 0.25s, border-color 0.25s, transform 0.25s;
+  transition:
+    background 0.25s,
+    border-color 0.25s,
+    transform 0.25s;
   will-change: transform;
   width: 100%;
   text-align: left;
@@ -3601,7 +3423,9 @@ onDeactivated(() => {
 
 .action-icon svg {
   opacity: 0.6;
-  transition: opacity 0.25s, stroke 0.25s;
+  transition:
+    opacity 0.25s,
+    stroke 0.25s;
 }
 
 .action-card:hover .action-icon svg {
@@ -3628,7 +3452,9 @@ onDeactivated(() => {
 .action-arrow {
   flex-shrink: 0;
   opacity: 0.3;
-  transition: opacity 0.25s, transform 0.25s;
+  transition:
+    opacity 0.25s,
+    transform 0.25s;
   will-change: transform;
 }
 
@@ -3749,7 +3575,9 @@ onDeactivated(() => {
   color: #fff;
   border-radius: 8px;
   font-size: 13px;
-  transition: border-color 0.2s, background 0.2s;
+  transition:
+    border-color 0.2s,
+    background 0.2s;
 }
 
 .form-item input:focus {
@@ -3847,7 +3675,9 @@ onDeactivated(() => {
   background: linear-gradient(135deg, #3b82f6, #2563eb);
   cursor: pointer;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
-  transition: transform 0.2s, box-shadow 0.2s;
+  transition:
+    transform 0.2s,
+    box-shadow 0.2s;
 }
 
 .slider::-webkit-slider-thumb:hover {
@@ -3863,7 +3693,9 @@ onDeactivated(() => {
   cursor: pointer;
   border: none;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
-  transition: transform 0.2s, box-shadow 0.2s;
+  transition:
+    transform 0.2s,
+    box-shadow 0.2s;
 }
 
 .slider::-moz-range-thumb:hover {
@@ -3997,7 +3829,9 @@ onDeactivated(() => {
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.05);
   cursor: pointer;
-  transition: background 0.2s, border-color 0.2s;
+  transition:
+    background 0.2s,
+    border-color 0.2s;
 }
 
 .preset-btn:hover {
@@ -4078,7 +3912,9 @@ onDeactivated(() => {
   border-radius: 4px;
   color: rgba(255, 255, 255, 0.7);
   cursor: pointer;
-  transition: background 0.2s, color 0.2s;
+  transition:
+    background 0.2s,
+    color 0.2s;
 }
 
 .copy-btn:hover {
@@ -4207,7 +4043,10 @@ onDeactivated(() => {
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.2s, border-color 0.2s, transform 0.2s;
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    transform 0.2s;
   will-change: transform;
 }
 
@@ -4305,7 +4144,10 @@ onDeactivated(() => {
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.2s, border-color 0.2s, transform 0.2s;
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    transform 0.2s;
   will-change: transform;
 }
 

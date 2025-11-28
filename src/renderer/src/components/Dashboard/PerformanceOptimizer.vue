@@ -5,7 +5,14 @@
       <!-- GPU 状态指示 -->
       <div class="metric-row gpu-status">
         <div class="metric-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
             <rect x="4" y="4" width="16" height="16" rx="2" ry="2"></rect>
             <rect x="9" y="9" width="6" height="6"></rect>
             <line x1="9" y1="1" x2="9" y2="4"></line>
@@ -20,7 +27,10 @@
         </div>
         <div class="metric-content">
           <span class="metric-label">GPU 加速</span>
-          <span class="metric-value" :class="{ supported: gpuSupported, unsupported: !gpuSupported }">
+          <span
+            class="metric-value"
+            :class="{ supported: gpuSupported, unsupported: !gpuSupported }"
+          >
             {{ gpuSupported ? '已启用' : '不支持' }}
           </span>
         </div>
@@ -29,7 +39,14 @@
       <!-- 编码方式 -->
       <div class="metric-row encoding-method">
         <div class="metric-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
             <polyline points="16 18 22 12 16 6"></polyline>
             <polyline points="8 6 2 12 8 18"></polyline>
           </svg>
@@ -45,7 +62,14 @@
       <!-- 编码质量 -->
       <div class="metric-row quality">
         <div class="metric-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
             <circle cx="12" cy="12" r="10"></circle>
             <path d="M12 6v6l4 2"></path>
           </svg>
@@ -59,7 +83,14 @@
       <!-- 最大尺寸 -->
       <div class="metric-row size">
         <div class="metric-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
             <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
           </svg>
         </div>
@@ -72,7 +103,14 @@
       <!-- 基准测试结果 -->
       <div v-if="benchmarkResult" class="metric-row benchmark-result">
         <div class="metric-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
             <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
           </svg>
         </div>
@@ -110,9 +148,7 @@
           <span class="toggle-switch"></span>
           <span class="toggle-text">使用 GPU 加速编码</span>
         </label>
-        <div class="toggle-hint" v-if="!gpuSupported">
-          当前浏览器不支持 GPU 加速
-        </div>
+        <div class="toggle-hint" v-if="!gpuSupported">当前浏览器不支持 GPU 加速</div>
       </div>
 
       <div class="toggle-option">
@@ -126,9 +162,7 @@
           <span class="toggle-switch"></span>
           <span class="toggle-text">启用下采样优化</span>
         </label>
-        <div class="toggle-hint">
-          降低分辨率以提升编码性能
-        </div>
+        <div class="toggle-hint">降低分辨率以提升编码性能</div>
       </div>
     </div>
 
@@ -174,7 +208,14 @@
         :disabled="isBenchmarking || !videoElement"
         @click="runBenchmark"
       >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+        >
           <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
         </svg>
         <span>{{ isBenchmarking ? '测试中...' : '运行性能测试' }}</span>
@@ -223,6 +264,10 @@ const emit = defineEmits<{
   /** 基准测试完成事件 */
   (e: 'benchmark-complete', result: BenchmarkResult): void
 }>()
+
+// ==================== Pinia Store 集成 ====================
+import { useDashboardStore } from '../../store/modules/dashboard'
+const store = useDashboardStore()
 
 // ==================== 类型定义 ====================
 interface BenchmarkResult {
@@ -289,7 +334,12 @@ function checkGpuSupport(): void {
   // 根据 GPU 支持情况设置默认编码方式
   encodingMethod.value = gpuSupported.value ? 'gpu' : 'cpu'
   console.log('[PerformanceOptimizer] 默认编码方式:', encodingMethod.value)
-  // 通知父组件当前的编码方式（初始同步）
+
+  // 同步到 Pinia store
+  store.setGpuSupported(gpuSupported.value)
+  store.setEncodingMethod(encodingMethod.value)
+
+  // 通知父组件当前的编码方式（保持向后兼容）
   emit('encoding-method-change', encodingMethod.value)
   // 通知父组件 GPU 支持状态
   emit('gpu-support-change', gpuSupported.value)
@@ -308,6 +358,9 @@ function toggleGpuAcceleration(): void {
   encodingMethod.value = encodingMethod.value === 'gpu' ? 'cpu' : 'gpu'
   console.log('[PerformanceOptimizer] 编码方式切换为:', encodingMethod.value)
 
+  // 同步到 Pinia store
+  store.setEncodingMethod(encodingMethod.value)
+
   emit('encoding-method-change', encodingMethod.value)
 }
 
@@ -315,6 +368,8 @@ function toggleGpuAcceleration(): void {
  * 处理配置变更
  */
 function handleConfigChange(): void {
+  // 同步到 Pinia store
+  store.updateEncodeConfig(encodingConfig.value)
   emit('config-change', { ...encodingConfig.value })
 }
 
@@ -324,9 +379,7 @@ function handleConfigChange(): void {
  * @param source 视频源或 Canvas 源
  * @returns 编码后的 Blob
  */
-async function optimizeFrame(
-  source: HTMLVideoElement | HTMLCanvasElement
-): Promise<Blob | null> {
+async function optimizeFrame(source: HTMLVideoElement | HTMLCanvasElement): Promise<Blob | null> {
   if (!canvasRef.value || !canvasContext) {
     console.warn('[PerformanceOptimizer] Canvas 未初始化')
     return null
@@ -469,20 +522,20 @@ defineExpose({
 // ==================== 生命周期钩子 ====================
 onMounted(() => {
   console.log('[PerformanceOptimizer] 组件已挂载')
-  
+
   // 检测 GPU 支持
   checkGpuSupport()
-  
+
   // 初始化 Canvas
   initCanvas()
 })
 
 onUnmounted(() => {
   console.log('[PerformanceOptimizer] 组件卸载')
-  
+
   // 清理 GPU 资源
   cleanupGpuEncoder()
-  
+
   // 清理 Canvas 上下文
   canvasContext = null
 })
@@ -750,7 +803,9 @@ watch(
   background: #60a5fa;
   border-radius: 50%;
   cursor: pointer;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
 .slider-input::-webkit-slider-thumb:hover {

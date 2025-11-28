@@ -80,36 +80,21 @@ AI 输出校验
 四、Step3：用 AI 重构根组件 Dashboard.vue
 AI 指令
 plaintext
-请重构根组件Dashboard.vue，要求：
-1. 导入所有子组件（VideoSourceManager、DetectionService、RobotStateManager、PerformanceOptimizer、ConfigPanels）；
-2. 模板中按原布局组合子组件，保留全局Canvas（预览画布）；
-3. 定义全局状态：previewCanvas（Canvas引用）、globalConfig（整合所有配置）；
-4. 处理子组件间通信：
-   - VideoSourceManager的video-connected事件 → 更新全局视频连接状态；
-   - DetectionService的detection-update事件 → 传递给RobotStateManager；
-   - ConfigPanels的config-changed事件 → 更新globalConfig；
-5. 保留原文件的全局样式（.dashboard-container、.preview-canvas）；
-6. 输出完整的根组件代码。
+
+
+
 AI 输出校验
 组件导入：是否所有子组件路径正确（如import VideoSourceManager from './components/Dashboard/VideoSourceManager.vue'）；
 通信处理：是否通过父组件中转事件（如<VideoSourceManager @video-connected="handleVideoConnected" />）；
 全局状态：是否保留previewCanvas的 ref 定义，且传递给 PerformanceOptimizer 组件。
+
+
+
+
 五、Step4：AI 生成 Pinia 状态管理（跨组件共享）
 AI 指令
 plaintext
-请为Dashboard模块创建Pinia状态管理文件：src/store/modules/dashboard.ts，要求：
-1. 定义状态：
-   - videoConnected: boolean（视频源连接状态）；
-   - detectionResults: DetectionResult[]（检测结果）；
-   - robotEnergy: number（机器人能量）；
-   - globalConfig: EncodingConfig & { communicationMode: CommunicationMode }（全局配置）。
-2. 定义actions：
-   - setVideoConnected(status: boolean)；
-   - updateDetectionResults(results: DetectionResult[])；
-   - updateRobotEnergy(change: number)；
-   - setGlobalConfig(config: any)。
-3. 导入types.ts中的类型，constants.ts中的默认常量；
-4. 输出完整的Pinia store代码。
+
 AI 输出校验
 状态定义：是否包含所有跨组件共享状态；
 Actions 逻辑：是否正确更新状态（如updateRobotEnergy中限制能量范围 0-100）；

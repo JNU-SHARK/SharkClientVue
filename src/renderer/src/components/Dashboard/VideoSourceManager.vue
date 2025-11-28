@@ -13,7 +13,16 @@
         />
         <div class="card-icon">
           <!-- Camera icon -->
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <svg
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
             <rect x="3" y="7" width="18" height="13" rx="2" ry="2"></rect>
             <circle cx="12" cy="13" r="3"></circle>
           </svg>
@@ -34,7 +43,16 @@
         />
         <div class="card-icon">
           <!-- File icon -->
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <svg
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
             <polyline points="14 2 14 8 20 8"></polyline>
           </svg>
@@ -55,7 +73,16 @@
         />
         <div class="card-icon">
           <!-- UDP icon -->
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <svg
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
             <path d="M21 10v6a2 2 0 0 1-2 2H5"></path>
             <path d="M7 10l5-5 5 5"></path>
           </svg>
@@ -72,8 +99,12 @@
         <label class="small-label">选择摄像头</label>
         <div class="path-input-group">
           <select id="camera-select" v-model="selectedCameraId" class="camera-select path-input">
-            <option v-for="(device, i) in cameraDevices" :key="device.deviceId" :value="device.deviceId">
-              {{ device.label || (`摄像头 ${i + 1}`) }}
+            <option
+              v-for="(device, i) in cameraDevices"
+              :key="device.deviceId"
+              :value="device.deviceId"
+            >
+              {{ device.label || `摄像头 ${i + 1}` }}
             </option>
           </select>
           <button class="modal-button-secondary" @click="enumerateCameraDevices">刷新</button>
@@ -82,7 +113,7 @@
 
       <div v-if="selectedVideoSource === 'file'">
         <label class="small-label">选择视频文件</label>
-        <div class="path-input-group" style="align-items:center">
+        <div class="path-input-group" style="align-items: center">
           <input class="path-input" readonly :value="fileDisplay" />
           <button class="modal-button-primary" @click="handleBrowseFile">浏览</button>
         </div>
@@ -90,17 +121,21 @@
 
       <div v-if="selectedVideoSource === 'udp'">
         <label class="small-label">UDP 设置</label>
-        <div class="row" style="align-items:center">
+        <div class="row" style="align-items: center">
           <input v-model="udpHost" type="text" class="udp-host" placeholder="Host" />
           <input v-model.number="udpPort" type="number" class="udp-port" min="1" max="65535" />
           <select v-model="udpCodec" class="codec-select">
-            <option v-for="opt in codecOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+            <option v-for="opt in codecOptions" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
+            </option>
           </select>
         </div>
       </div>
 
-      <div class="row" style="margin-top: 10px; gap: 8px;">
-        <span class="status-label">状态: <strong>{{ isVideoConnected ? '已连接' : '未连接' }}</strong></span>
+      <div class="row" style="margin-top: 10px; gap: 8px">
+        <span class="status-label"
+          >状态: <strong>{{ isVideoConnected ? '已连接' : '未连接' }}</strong></span
+        >
       </div>
     </div>
   </div>
@@ -108,8 +143,12 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch, computed } from 'vue'
-import type { VideoSource } from '../../../../components/Dashboard/types'
+import type { VideoSource, UdpCodecType } from '../../../../components/Dashboard/types'
 import { DEFAULT_UDP_CONFIG, UDP_CODEC_OPTIONS } from '../../../../components/Dashboard/constants'
+
+// ==================== Pinia Store 集成 ====================
+import { useDashboardStore } from '../../store/modules/dashboard'
+const store = useDashboardStore()
 
 const emit = defineEmits([
   'update:video-source',
@@ -135,7 +174,8 @@ const isVideoConnected = ref<boolean>(props.connected ?? false)
 const videoFilePath = ref<string>(props.videoFilePath ?? '')
 const fileDisplay = computed(() => {
   if (!videoFilePath.value) return ''
-  if (videoFilePath.value.startsWith('blob:') || /https?:\/\//.test(videoFilePath.value)) return videoFilePath.value
+  if (videoFilePath.value.startsWith('blob:') || /https?:\/\//.test(videoFilePath.value))
+    return videoFilePath.value
   try {
     return videoFilePath.value.split(/[\\\/]/).pop() || videoFilePath.value
   } catch {
@@ -159,7 +199,7 @@ async function enumerateCameraDevices(): Promise<void> {
     cameraDevices.value = devices.filter((d) => d.kind === 'videoinput')
     if (cameraDevices.value.length > 0 && !selectedCameraId.value) {
       selectedCameraId.value = cameraDevices.value[0].deviceId
-  emit('update:selected-camera-id', selectedCameraId.value)
+      emit('update:selected-camera-id', selectedCameraId.value)
     }
   } catch (error) {
     console.warn('[VideoSourceManager] enumerateCameraDevices error', error)
@@ -169,12 +209,14 @@ async function enumerateCameraDevices(): Promise<void> {
 
 function handleSourceTypeChange(type: VideoSource) {
   if (isVideoConnected.value) {
-  // 当用户切换视频源时，只更新连接状态并通知父组件（父组件负责实际连接/断开）
-  isVideoConnected.value = false
-  emit('video-connected', false)
+    // 当用户切换视频源时，只更新连接状态并通知父组件（父组件负责实际连接/断开）
+    isVideoConnected.value = false
+    emit('video-connected', false)
+    store.setVideoConnected(false)
   }
   selectedVideoSource.value = type
   emit('update:video-source', type)
+  store.setVideoSource(type)
 }
 
 // NOTE: 使用 handleBrowseFile 从主进程选择文件并返回路径，保留 input 选择以防未来需求
@@ -189,10 +231,12 @@ async function handleBrowseFile(): Promise<void> {
     const path = await window.api.selectFile()
     if (!path) return
     videoFilePath.value = path
-  emit('update:video-file-path', path)
-  // 如果用户选择了文件，则自动切换到 file 视频源
-  selectedVideoSource.value = 'file'
-  emit('update:video-source', 'file')
+    emit('update:video-file-path', path)
+    store.setVideoFilePath(path)
+    // 如果用户选择了文件，则自动切换到 file 视频源
+    selectedVideoSource.value = 'file'
+    emit('update:video-source', 'file')
+    store.setVideoSource('file')
   } catch (error) {
     console.warn('[VideoSourceManager] handleBrowseFile error', error)
   }
@@ -220,7 +264,11 @@ watch(
   }
 )
 watch(
-  () => ({ host: props.udpConfig?.host, port: props.udpConfig?.port, codec: props.udpConfig?.codec }),
+  () => ({
+    host: props.udpConfig?.host,
+    port: props.udpConfig?.port,
+    codec: props.udpConfig?.codec
+  }),
   (val) => {
     if (val) {
       udpHost.value = val.host ?? udpHost.value
@@ -251,26 +299,61 @@ onUnmounted(() => {
 
 // Emit changes to parent when local refs change so v-model bindings update properly
 watch(selectedCameraId, (val) => {
-  if (val !== undefined) emit('update:selected-camera-id', val)
+  if (val !== undefined) {
+    emit('update:selected-camera-id', val)
+    store.setSelectedCameraId(val)
+  }
 })
 watch(videoFilePath, (val) => {
-  if (val !== undefined) emit('update:video-file-path', val)
+  if (val !== undefined) {
+    emit('update:video-file-path', val)
+    store.setVideoFilePath(val)
+  }
 })
+
+// UDP 配置变更同步到 store
+function syncUdpConfigToStore(): void {
+  store.updateUdpConfig({
+    host: udpHost.value,
+    port: udpPort.value,
+    bufferSize: props.udpConfig?.bufferSize ?? DEFAULT_UDP_CONFIG.bufferSize,
+    codec: udpCodec.value as UdpCodecType
+  })
+}
+
 watch(udpHost, () => {
-  emit('update:udp-config', { host: udpHost.value, port: udpPort.value, bufferSize: props.udpConfig?.bufferSize ?? DEFAULT_UDP_CONFIG.bufferSize, codec: udpCodec.value })
+  emit('update:udp-config', {
+    host: udpHost.value,
+    port: udpPort.value,
+    bufferSize: props.udpConfig?.bufferSize ?? DEFAULT_UDP_CONFIG.bufferSize,
+    codec: udpCodec.value
+  })
+  syncUdpConfigToStore()
 })
 watch(udpPort, () => {
-  emit('update:udp-config', { host: udpHost.value, port: udpPort.value, bufferSize: props.udpConfig?.bufferSize ?? DEFAULT_UDP_CONFIG.bufferSize, codec: udpCodec.value })
+  emit('update:udp-config', {
+    host: udpHost.value,
+    port: udpPort.value,
+    bufferSize: props.udpConfig?.bufferSize ?? DEFAULT_UDP_CONFIG.bufferSize,
+    codec: udpCodec.value
+  })
+  syncUdpConfigToStore()
 })
 watch(udpCodec, () => {
-  emit('update:udp-config', { host: udpHost.value, port: udpPort.value, bufferSize: props.udpConfig?.bufferSize ?? DEFAULT_UDP_CONFIG.bufferSize, codec: udpCodec.value })
+  emit('update:udp-config', {
+    host: udpHost.value,
+    port: udpPort.value,
+    bufferSize: props.udpConfig?.bufferSize ?? DEFAULT_UDP_CONFIG.bufferSize,
+    codec: udpCodec.value
+  })
+  syncUdpConfigToStore()
 })
 </script>
 
 <style scoped>
 .video-source-manager {
-  display:flex;
-  flex-direction:column;
+  display: flex;
+  flex-direction: column;
   gap: 12px;
 }
 
@@ -355,26 +438,28 @@ watch(udpCodec, () => {
 }
 
 /* 输入框样式 */
-.video-source-manager input[type="text"],
-.video-source-manager input[type="number"] {
+.video-source-manager input[type='text'],
+.video-source-manager input[type='number'] {
   padding: 8px 12px;
   background: rgba(0, 0, 0, 0.25);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 6px;
   color: #fff;
   font-size: 13px;
-  transition: border-color 0.2s, background 0.2s;
+  transition:
+    border-color 0.2s,
+    background 0.2s;
 }
 
-.video-source-manager input[type="text"]:focus,
-.video-source-manager input[type="number"]:focus {
+.video-source-manager input[type='text']:focus,
+.video-source-manager input[type='number']:focus {
   outline: none;
   border-color: rgba(59, 130, 246, 0.5);
   background: rgba(0, 0, 0, 0.35);
 }
 
-.video-source-manager input[type="text"]::placeholder,
-.video-source-manager input[type="number"]::placeholder {
+.video-source-manager input[type='text']::placeholder,
+.video-source-manager input[type='number']::placeholder {
   color: rgba(255, 255, 255, 0.3);
 }
 
@@ -384,8 +469,6 @@ watch(udpCodec, () => {
   width: 100%;
   box-sizing: border-box;
 }
-
-
 
 /* path input group: match Dashboard styles */
 
@@ -407,7 +490,8 @@ watch(udpCodec, () => {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
   cursor: pointer;
-  transition: background 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+  transition:
+    background 0.25s cubic-bezier(0.4, 0, 0.2, 1),
     border-color 0.25s cubic-bezier(0.4, 0, 0.2, 1),
     transform 0.25s cubic-bezier(0.4, 0, 0.2, 1),
     box-shadow 0.25s cubic-bezier(0.4, 0, 0.2, 1);
@@ -429,7 +513,9 @@ watch(udpCodec, () => {
 .source-card.selected {
   border-color: rgba(59, 130, 246, 0.6);
   background: rgba(59, 130, 246, 0.15);
-  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.1), 0 0 20px rgba(59, 130, 246, 0.15);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.1),
+    0 0 20px rgba(59, 130, 246, 0.15);
 }
 
 .source-card.selected::before {
@@ -470,7 +556,9 @@ watch(udpCodec, () => {
 
 .card-icon svg {
   opacity: 0.6;
-  transition: opacity 0.25s, stroke 0.25s;
+  transition:
+    opacity 0.25s,
+    stroke 0.25s;
 }
 
 .source-card:hover .card-icon svg,

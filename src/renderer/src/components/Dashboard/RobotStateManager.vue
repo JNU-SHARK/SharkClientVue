@@ -4,16 +4,28 @@
       <!-- 血量显示 -->
       <div class="status-row health-row">
         <div class="status-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <path
+              d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
+            ></path>
           </svg>
         </div>
         <div class="status-content">
           <div class="status-header">
             <span class="status-label">血量</span>
-            <span 
-              class="status-value" 
-              :class="{ critical: healthPercent < 30, warning: healthPercent < 50 && healthPercent >= 30 }"
+            <span
+              class="status-value"
+              :class="{
+                critical: healthPercent < 30,
+                warning: healthPercent < 50 && healthPercent >= 30
+              }"
             >
               {{ robotHealth }} / {{ robotMaxHealth }}
             </span>
@@ -21,7 +33,10 @@
           <div class="progress-bar health-bar">
             <div
               class="progress-fill"
-              :class="{ critical: healthPercent < 30, warning: healthPercent < 50 && healthPercent >= 30 }"
+              :class="{
+                critical: healthPercent < 30,
+                warning: healthPercent < 50 && healthPercent >= 30
+              }"
               :style="{ width: healthPercent + '%' }"
             ></div>
           </div>
@@ -31,22 +46,32 @@
       <!-- 等级显示 -->
       <div class="status-row level-row">
         <div class="status-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <polygon
+              points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"
+            ></polygon>
           </svg>
         </div>
         <div class="status-content">
           <div class="status-header level-header">
             <span class="status-label">等级</span>
             <div class="level-badges">
-              <span 
-                v-for="i in maxLevel" 
-                :key="i" 
-                class="level-badge" 
+              <span
+                v-for="i in maxLevel"
+                :key="i"
+                class="level-badge"
                 :class="{ active: i <= robotLevel }"
                 @click="switchLevel(i)"
                 :title="`切换到等级 ${i}`"
-              >{{ i }}</span>
+                >{{ i }}</span
+              >
             </div>
           </div>
         </div>
@@ -55,7 +80,14 @@
       <!-- 功率显示 -->
       <div class="status-row power-row">
         <div class="status-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
             <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path>
           </svg>
         </div>
@@ -72,24 +104,24 @@
               <!-- 内部容器 -->
               <div class="power-bar-inner">
                 <!-- 车辆消耗功率（绿色） -->
-                <div 
+                <div
                   class="power-segment vehicle-power"
                   :style="{ width: vehiclePowerPercent + '%' }"
                 ></div>
                 <!-- 超电充能功率（蓝色，仅在正常模式且未充满时显示） -->
-                <div 
+                <div
                   v-if="powerStatus.mode === 'normal' && powerStatus.chargingPower > 0"
                   class="power-segment charging-power"
                   :style="{ width: chargingPowerPercent + '%' }"
                 ></div>
               </div>
               <!-- 超电放电功率（橙色，超过上限时显示） -->
-              <div 
+              <div
                 v-if="powerStatus.mode === 'boost'"
                 class="power-segment boost-power"
-                :style="{ 
+                :style="{
                   left: '100%',
-                  width: boostPowerPercent + '%' 
+                  width: boostPowerPercent + '%'
                 }"
               ></div>
             </div>
@@ -102,9 +134,9 @@
             <div class="cap-bar-row">
               <span class="cap-bar-label buffer">缓冲</span>
               <div class="cap-bar-track">
-                <div 
+                <div
                   class="cap-bar-fill buffer"
-                  :style="{ width: (bufferEnergy / maxBufferEnergy * 100) + '%' }"
+                  :style="{ width: (bufferEnergy / maxBufferEnergy) * 100 + '%' }"
                 ></div>
               </div>
               <span class="cap-bar-value buffer">{{ Math.round(bufferEnergy) }}</span>
@@ -113,9 +145,9 @@
             <div class="cap-bar-row">
               <span class="cap-bar-label capacitor">超电</span>
               <div class="cap-bar-track">
-                <div 
+                <div
                   class="cap-bar-fill capacitor"
-                  :style="{ width: (capacitorEnergy / maxCapacitorEnergy * 100) + '%' }"
+                  :style="{ width: (capacitorEnergy / maxCapacitorEnergy) * 100 + '%' }"
                 ></div>
               </div>
               <span class="cap-bar-value capacitor">{{ Math.round(capacitorEnergy) }}</span>
@@ -126,9 +158,9 @@
             <div class="cap-bar-row">
               <span class="cap-bar-label buffer">缓冲</span>
               <div class="cap-bar-track">
-                <div 
+                <div
                   class="cap-bar-fill buffer"
-                  :style="{ width: (bufferEnergy / maxBufferEnergy * 100) + '%' }"
+                  :style="{ width: (bufferEnergy / maxBufferEnergy) * 100 + '%' }"
                 ></div>
               </div>
               <span class="cap-bar-value buffer">{{ Math.round(bufferEnergy) }}J</span>
@@ -144,7 +176,14 @@
       <!-- 发弹量显示 -->
       <div class="status-row ammo-row">
         <div class="status-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
             <circle cx="12" cy="12" r="10"></circle>
             <circle cx="12" cy="12" r="3"></circle>
           </svg>
@@ -173,10 +212,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 
 // 导入类型（从 preload 类型定义）
-import type { 
-  RobotConfigResult, 
-  RobotLevelConfig 
-} from '../../../../preload/index.d'
+import type { RobotConfigResult, RobotLevelConfig } from '../../../../preload/index.d'
 
 // 导入类型和常量
 import type { PowerStatus } from '../../../../components/Dashboard/types'
@@ -220,6 +256,10 @@ const emit = defineEmits<{
   /** 状态同步事件（用于同步到全局状态） */
   (e: 'status-sync', status: RobotStatusUpdate): void
 }>()
+
+// ==================== Pinia Store 集成 ====================
+import { useDashboardStore } from '../../store/modules/dashboard'
+const store = useDashboardStore()
 
 // ==================== 类型定义 ====================
 interface RobotStatusUpdate {
@@ -277,14 +317,10 @@ const maxPowerByLevel = computed(() => {
 })
 
 /** 血量百分比 */
-const healthPercent = computed(() => 
-  Math.round((robotHealth.value / robotMaxHealth.value) * 100)
-)
+const healthPercent = computed(() => Math.round((robotHealth.value / robotMaxHealth.value) * 100))
 
 /** 弹药百分比 */
-const ammoPercent = computed(() => 
-  Math.round((remainingAmmo.value / maxAmmo.value) * 100)
-)
+const ammoPercent = computed(() => Math.round((remainingAmmo.value / maxAmmo.value) * 100))
 
 /** 功率状态 */
 const powerStatus = computed<PowerStatus>(() => {
@@ -292,13 +328,13 @@ const powerStatus = computed<PowerStatus>(() => {
   const power = currentPower.value
   const capEnergy = capacitorEnergy.value
   const maxCap = maxCapacitorEnergy.value
-  
+
   if (power <= maxPower) {
     // 功率未达上限：正常模式
     const vehiclePower = power
     const remainingPower = maxPower - power
     const chargingPower = capEnergy < maxCap ? Math.min(remainingPower, maxCap - capEnergy) : 0
-    
+
     return {
       mode: 'normal',
       vehiclePower,
@@ -311,7 +347,7 @@ const powerStatus = computed<PowerStatus>(() => {
   } else {
     // 功率超限：boost 模式
     const boostPower = power - maxPower
-    
+
     return {
       mode: 'boost',
       vehiclePower: maxPower,
@@ -350,22 +386,22 @@ const boostPowerPercent = computed(() => {
  */
 async function loadRobotConfig(robotName: string): Promise<void> {
   if (!robotName || !window.api?.getRobotConfigByName) return
-  
+
   try {
     const config = await window.api.getRobotConfigByName(robotName)
     currentRobotConfig.value = config
-    
+
     if (config) {
       console.log('[RobotStateManager] 加载机器人配置:', robotName, config)
-      
+
       // 重置等级到 1（或当前等级如果有效）
       if (robotLevel.value > config.typeConfig.maxLevel) {
         robotLevel.value = 1
       }
-      
+
       // 应用配置
       applyRobotLevelConfig()
-      
+
       // 发出配置加载完成事件
       emit('config-loaded', config)
     }
@@ -381,6 +417,7 @@ async function loadRobotConfig(robotName: string): Promise<void> {
 function switchLevel(level: number): void {
   if (level >= 1 && level <= maxLevel.value) {
     robotLevel.value = level
+    store.updateRobotLevel(level)
     emit('level-change', level)
   }
 }
@@ -393,6 +430,7 @@ function updateHp(hp: number, maxHp?: number): void {
     robotMaxHealth.value = maxHp
   }
   robotHealth.value = Math.max(0, Math.min(robotMaxHealth.value, hp))
+  store.updateRobotHealth(robotHealth.value, robotMaxHealth.value)
   emit('health-change', robotHealth.value, robotMaxHealth.value)
 }
 
@@ -402,6 +440,7 @@ function updateHp(hp: number, maxHp?: number): void {
 function updateEnergy(buffer: number, capacitor: number): void {
   bufferEnergy.value = Math.max(0, Math.min(maxBufferEnergy.value, buffer))
   capacitorEnergy.value = Math.max(0, Math.min(maxCapacitorEnergy.value, capacitor))
+  store.updateRobotEnergy(bufferEnergy.value, capacitorEnergy.value)
   emit('energy-change', bufferEnergy.value, capacitorEnergy.value)
   syncToGlobalStatus()
 }
@@ -412,13 +451,13 @@ function updateEnergy(buffer: number, capacitor: number): void {
 function applyRobotLevelConfig(): void {
   const levelConfig = currentLevelConfig.value
   if (!levelConfig) return
-  
+
   // 更新最大血量
   robotMaxHealth.value = levelConfig.maxHealth
   if (robotHealth.value > robotMaxHealth.value) {
     robotHealth.value = robotMaxHealth.value
   }
-  
+
   // 更新超电容量上限
   if (hasCapacitor.value) {
     maxCapacitorEnergy.value = levelConfig.capacitorMax
@@ -429,14 +468,14 @@ function applyRobotLevelConfig(): void {
     maxCapacitorEnergy.value = 0
     capacitorEnergy.value = 0
   }
-  
+
   // 更新缓冲能量
   bufferEnergy.value = levelConfig.bufferEnergy
   maxBufferEnergy.value = levelConfig.bufferEnergy
-  
+
   // 同步到全局状态
   syncToGlobalStatus()
-  
+
   console.log('[RobotStateManager] 应用等级配置:', {
     level: robotLevel.value,
     maxHealth: robotMaxHealth.value,
@@ -465,54 +504,54 @@ function syncToGlobalStatus(): void {
  */
 function startStatusSimulation(): void {
   if (simulationTimer || !props.enableSimulation) return
-  
+
   const startTime = performance.now()
   const round1 = (v: number): number => Math.round(v * 10) / 10
-  
+
   simulationTimer = window.setInterval(() => {
     const elapsedSeconds = (performance.now() - startTime) / 1000
     const maxPower = maxPowerByLevel.value
-    
+
     // 模拟功率变化
     const basePower = maxPower * 0.8
     const powerVariation = Math.sin(elapsedSeconds * 0.5) * maxPower * 0.4
     const randomNoise = (Math.random() - 0.5) * maxPower * 0.2
-    currentPower.value = round1(Math.max(10, Math.min(maxPower * 1.5, basePower + powerVariation + randomNoise)))
-    
+    currentPower.value = round1(
+      Math.max(10, Math.min(maxPower * 1.5, basePower + powerVariation + randomNoise))
+    )
+
     // 模拟血量变化
     const healthDecay = Math.random() < 0.1 ? Math.random() * 20 : 0
     const healthRegen = Math.random() < 0.02 ? Math.random() * 50 : 0
-    robotHealth.value = round1(Math.max(0, Math.min(robotMaxHealth.value, 
-      robotHealth.value - healthDecay + healthRegen
-    )))
-    
+    robotHealth.value = round1(
+      Math.max(0, Math.min(robotMaxHealth.value, robotHealth.value - healthDecay + healthRegen))
+    )
+
     // 模拟超电充放电
     const power = currentPower.value
     if (hasCapacitor.value) {
       if (power < maxPower) {
         const chargePower = (maxPower - power) * 0.5
-        capacitorEnergy.value = round1(Math.min(maxCapacitorEnergy.value, 
-          capacitorEnergy.value + chargePower * 0.1
-        ))
+        capacitorEnergy.value = round1(
+          Math.min(maxCapacitorEnergy.value, capacitorEnergy.value + chargePower * 0.1)
+        )
       } else if (power > maxPower) {
         const dischargePower = power - maxPower
-        capacitorEnergy.value = round1(Math.max(0, 
-          capacitorEnergy.value - dischargePower * 0.1
-        ))
+        capacitorEnergy.value = round1(Math.max(0, capacitorEnergy.value - dischargePower * 0.1))
       }
     }
-    
+
     // 模拟缓冲能量消耗
     if (power > maxPower && capacitorEnergy.value <= 0) {
       const overPower = power - maxPower
       bufferEnergy.value = round1(Math.max(0, bufferEnergy.value - overPower * 0.05))
     }
-    
+
     // 缓冲能量缓慢恢复
     if (power <= maxPower && bufferEnergy.value < maxBufferEnergy.value) {
       bufferEnergy.value = round1(Math.min(maxBufferEnergy.value, bufferEnergy.value + 1.0))
     }
-    
+
     // 同步状态
     syncToGlobalStatus()
   }, 200)
@@ -530,11 +569,15 @@ function stopStatusSimulation(): void {
 
 // ==================== 监听器 ====================
 // 监听机器人名称变化
-watch(() => props.robotName, async (newName) => {
-  if (newName) {
-    await loadRobotConfig(newName)
-  }
-}, { immediate: true })
+watch(
+  () => props.robotName,
+  async (newName) => {
+    if (newName) {
+      await loadRobotConfig(newName)
+    }
+  },
+  { immediate: true }
+)
 
 // 监听等级变化
 watch(robotLevel, () => {
@@ -547,13 +590,16 @@ watch([bufferEnergy, capacitorEnergy], () => {
 })
 
 // 监听模拟开关
-watch(() => props.enableSimulation, (enabled) => {
-  if (enabled) {
-    startStatusSimulation()
-  } else {
-    stopStatusSimulation()
+watch(
+  () => props.enableSimulation,
+  (enabled) => {
+    if (enabled) {
+      startStatusSimulation()
+    } else {
+      stopStatusSimulation()
+    }
   }
-})
+)
 
 // ==================== 生命周期 ====================
 onMounted(() => {
@@ -799,8 +845,15 @@ defineExpose({
 }
 
 @keyframes pulse-boost {
-  0%, 100% { opacity: 1; text-shadow: 0 0 8px rgba(245, 158, 11, 0.6); }
-  50% { opacity: 0.8; text-shadow: 0 0 12px rgba(245, 158, 11, 0.8); }
+  0%,
+  100% {
+    opacity: 1;
+    text-shadow: 0 0 8px rgba(245, 158, 11, 0.6);
+  }
+  50% {
+    opacity: 0.8;
+    text-shadow: 0 0 12px rgba(245, 158, 11, 0.8);
+  }
 }
 
 .power-bar-container {
@@ -850,8 +903,13 @@ defineExpose({
 }
 
 @keyframes charging-pulse {
-  0%, 100% { opacity: 0.7; }
-  50% { opacity: 1; }
+  0%,
+  100% {
+    opacity: 0.7;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
 .power-segment.boost-power {
@@ -862,8 +920,12 @@ defineExpose({
 }
 
 @keyframes boost-glow {
-  from { box-shadow: 0 0 8px rgba(245, 158, 11, 0.6); }
-  to { box-shadow: 0 0 16px rgba(245, 158, 11, 1); }
+  from {
+    box-shadow: 0 0 8px rgba(245, 158, 11, 0.6);
+  }
+  to {
+    box-shadow: 0 0 16px rgba(245, 158, 11, 1);
+  }
 }
 
 .power-limit-marker {
@@ -959,12 +1021,22 @@ defineExpose({
 }
 
 @keyframes pulse-critical {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.6; }
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
 }
 
 @keyframes pulse-bar {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.7; }
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.7;
+  }
 }
 </style>

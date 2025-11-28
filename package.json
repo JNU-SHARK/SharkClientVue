@@ -33,6 +33,7 @@
     "js-yaml": "^4.1.0",
     "mqtt": "^5.14.1",
     "node-rtsp-stream": "^0.0.9",
+    "pinia": "^3.0.4",
     "protobufjs": "^7.5.4",
     "simple-peer": "^9.11.1",
     "vite-plugin-node-polyfills": "^0.24.0",
