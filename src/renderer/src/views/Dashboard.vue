@@ -5,6 +5,7 @@ import VideoSourceManager from '../components/Dashboard/VideoSourceManager.vue'
 import DetectionService from '../components/Dashboard/DetectionService.vue'
 import RobotStateManager from '../components/Dashboard/RobotStateManager.vue'
 import PerformanceOptimizer from '../components/Dashboard/PerformanceOptimizer.vue'
+import ConfigPanels from '../components/Dashboard/ConfigPanels.vue'
 import DetectionOverlay, { type Detection } from '../components/DetectionOverlay.vue'
 import CrosshairSettings, { type CrosshairConfig } from '../components/CrosshairSettings.vue'
 import CustomSelect, { type SelectOption } from '../components/CustomSelect.vue'
@@ -153,6 +154,8 @@ const encodeConfig = ref({
 
 // 编码方式状态（由 PerformanceOptimizer 组件同步）
 const encodingMethod = ref<'gpu' | 'cpu'>('cpu')
+// GPU 支持状态（由 PerformanceOptimizer 组件同步）
+const gpuSupported = ref(false)
 
 // 通信模式状态
 const commMode = ref<CommMode>('websocket') // 默认使用 WebSocket
@@ -175,6 +178,7 @@ const tabsContentEl = ref<HTMLDivElement | null>(null) // 滚动容器 ref
 const detectionServiceRef = ref<InstanceType<typeof DetectionService> | null>(null) // 检测服务组件引用
 const robotStateRef = ref<InstanceType<typeof RobotStateManager> | null>(null) // 机器人状态组件引用
 const performanceOptimizerRef = ref<InstanceType<typeof PerformanceOptimizer> | null>(null) // 性能优化组件引用
+const configPanelsRef = ref<InstanceType<typeof ConfigPanels> | null>(null) // 配置面板组件引用
 const videoStatus = ref('按 P 键打开菜单，选择视频源后连接')
 const cameraStatus = ref('未连接')
 const videoSource = ref<VideoSource>('camera')
@@ -342,6 +346,24 @@ function handleEncodingMethodChange(method: 'gpu' | 'cpu'): void {
 }
 
 /**
+ * 处理 GPU 支持状态变更事件
+ */
+function handleGpuSupportChange(supported: boolean): void {
+  console.log('[Dashboard] GPU 支持变更:', supported)
+  gpuSupported.value = supported
+  // 同步编码方式（如果 GPU 支持则从子组件读取编码方式）
+  if (supported && performanceOptimizerRef.value) {
+    try {
+      encodingMethod.value = performanceOptimizerRef.value.getEncodingMethod()
+    } catch (err) {
+      // ignore
+    }
+  } else if (!supported) {
+    encodingMethod.value = 'cpu'
+  }
+}
+
+/**
  * 运行编码性能测试（委托给 PerformanceOptimizer 组件）
  */
 const runEncodingBenchmark = async (): Promise<void> => {
@@ -350,6 +372,26 @@ const runEncodingBenchmark = async (): Promise<void> => {
     return
   }
   performanceOptimizerRef.value.runBenchmark()
+}
+
+// ==================== ConfigPanels 事件处理 ====================
+
+/**
+ * 处理通信模式变更事件
+ */
+function handleCommModeChange(mode: CommMode): void {
+  console.log('[Dashboard] 通信模式变更:', mode)
+  commMode.value = mode
+}
+
+/**
+ * 处理编码配置变更事件
+ */
+function handleEncodeConfigChange(config: { quality: number; maxSize: number; enableDownsample: boolean }): void {
+  console.log('[Dashboard] 编码配置变更:', config)
+  encodeConfig.value.quality = config.quality
+  encodeConfig.value.maxSize = config.maxSize
+  encodeConfig.value.enableDownsample = config.enableDownsample
 }
 
 // ==================== Pipe 服务器管理 ====================
@@ -1576,6 +1618,20 @@ onMounted(async () => {
   // GPU 编码支持检查由 PerformanceOptimizer 组件自动处理
   // 并通过 @encoding-method-change 事件同步回 Dashboard
 
+  // Fallback 同步：如果 PerformanceOptimizer 已就绪，从子组件读取初始值
+  if (performanceOptimizerRef.value) {
+    try {
+      const initialEnc = performanceOptimizerRef.value.getEncodingMethod()
+      const initialGpu = performanceOptimizerRef.value.isGpuSupported()
+      encodingMethod.value = initialEnc
+      gpuSupported.value = initialGpu
+      console.log('[Dashboard] 从 PerformanceOptimizer 同步初始编码方式:', initialEnc)
+      console.log('[Dashboard] 从 PerformanceOptimizer 同步 GPU 支持:', initialGpu)
+    } catch (e) {
+      // 忽略：子组件可能尚未暴露方法
+    }
+  }
+
   // 同步服务器状态
   try {
     // 检查 FastAPI 服务器状态
@@ -1783,6 +1839,7 @@ onDeactivated(() => {
       :video-element="videoEl"
       style="display: none"
       @encoding-method-change="handleEncodingMethodChange"
+  @gpu-support-change="handleGpuSupportChange"
     />
 
     <main class="video-stream-area">
@@ -2658,135 +2715,6 @@ onDeactivated(() => {
                 </button>
               </div>
 
-              <div class="panel-section">
-                <h4 class="section-title">
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                  >
-                    <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
-                  </svg>
-                  通信模式
-                </h4>
-
-                <div class="comm-mode-selector">
-                  <label class="comm-mode-card" :class="{ selected: commMode === 'websocket' }">
-                    <input type="radio" v-model="commMode" value="websocket" />
-                    <div class="mode-icon">
-                      <svg
-                        width="24"
-                        height="24"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                      >
-                        <circle cx="12" cy="12" r="10"></circle>
-                        <line x1="2" y1="12" x2="22" y2="12"></line>
-                        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10"></path>
-                      </svg>
-                    </div>
-                    <div class="mode-content">
-                      <div class="mode-title">WebSocket</div>
-                      <div class="mode-desc">标准网络通信，兼容性好</div>
-                    </div>
-                  </label>
-                  <label class="comm-mode-card" :class="{ selected: commMode === 'pipe' }">
-                    <input type="radio" v-model="commMode" value="pipe" />
-                    <div class="mode-icon">
-                      <svg
-                        width="24"
-                        height="24"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                      >
-                        <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path>
-                      </svg>
-                    </div>
-                    <div class="mode-content">
-                      <div class="mode-title">Named Pipe</div>
-                      <div class="mode-desc">低延迟本地通信，需启动 pipe_server.py</div>
-                    </div>
-                  </label>
-                </div>
-                <div class="comm-status">
-                  <span class="status-label">当前状态:</span>
-                  <span class="status-badge" :class="commConnected ? 'connected' : 'disconnected'">
-                    {{ commConnected ? '已连接' : '未连接' }}
-                  </span>
-                </div>
-
-                <!-- Pipe 服务器控制 (仅在选择 Pipe 模式时显示) -->
-                <div v-if="commMode === 'pipe'" class="pipe-server-control">
-                  <div class="server-status-row">
-                    <span class="status-label">Pipe 服务器:</span>
-                    <span
-                      class="status-badge"
-                      :class="{
-                        running: pipeServerStatus === 'running',
-                        starting: pipeServerStatus === 'starting',
-                        stopped: pipeServerStatus === 'stopped',
-                        error: pipeServerStatus === 'error'
-                      }"
-                    >
-                      {{
-                        pipeServerStatus === 'running'
-                          ? '运行中'
-                          : pipeServerStatus === 'starting'
-                            ? '启动中...'
-                            : pipeServerStatus === 'error'
-                              ? '错误'
-                              : '已停止'
-                      }}
-                    </span>
-                  </div>
-                  <div class="server-control-buttons">
-                    <button
-                      class="server-btn start"
-                      :disabled="pipeServerStatus === 'running' || pipeServerStatus === 'starting'"
-                      @click="startPipeServer"
-                    >
-                      <svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill="currentColor"
-                        stroke="none"
-                      >
-                        <polygon points="5 3 19 12 5 21 5 3"></polygon>
-                      </svg>
-                      启动服务器
-                    </button>
-                    <button
-                      class="server-btn stop"
-                      :disabled="pipeServerStatus !== 'running'"
-                      @click="stopPipeServer"
-                    >
-                      <svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill="currentColor"
-                        stroke="none"
-                      >
-                        <rect x="6" y="6" width="12" height="12"></rect>
-                      </svg>
-                      停止服务器
-                    </button>
-                  </div>
-                </div>
-
-                <div class="slider-hint">
-                  Named Pipe 模式需要先启动 Python 服务器: python shared_memory/pipe_server.py
-                </div>
-              </div>
-
               <!-- WebRTC 网络分发 -->
               <div class="panel-section">
                 <h4 class="section-title">
@@ -3057,76 +2985,19 @@ onDeactivated(() => {
                 </div>
               </div>
 
-              <div class="panel-section">
-                <h4 class="section-title">
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                  >
-                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-                    <circle cx="8.5" cy="8.5" r="1.5"></circle>
-                    <polyline points="21 15 16 10 5 21"></polyline>
-                  </svg>
-                  图像编码配置
-                </h4>
-
-                <div class="slider-group">
-                  <label class="slider-label">
-                    <span class="label-text">JPEG质量</span>
-                    <span class="label-value">{{ (encodeConfig.quality * 100).toFixed(0) }}%</span>
-                  </label>
-                  <input
-                    type="range"
-                    v-model.number="encodeConfig.quality"
-                    min="0.3"
-                    max="0.9"
-                    step="0.1"
-                    class="slider"
-                  />
-                  <div class="slider-hint">降低质量可减少编码时间和网络传输</div>
-                </div>
-
-                <div class="slider-group">
-                  <label class="slider-label">
-                    <span class="label-text">编码分辨率</span>
-                    <span class="label-value">{{ encodeConfig.maxSize }}px</span>
-                  </label>
-                  <input
-                    type="range"
-                    v-model.number="encodeConfig.maxSize"
-                    min="480"
-                    max="1280"
-                    step="160"
-                    class="slider"
-                  />
-                  <div class="slider-hint">编码前下采样尺寸，降低可大幅提升性能</div>
-                </div>
-
-                <div class="toggle-option">
-                  <label class="toggle-label">
-                    <input
-                      type="checkbox"
-                      v-model="encodeConfig.enableDownsample"
-                      class="toggle-input"
-                    />
-                    <span class="toggle-switch"></span>
-                    <span class="toggle-text">启用下采样</span>
-                  </label>
-                  <div class="slider-hint">关闭后使用原始分辨率编码</div>
-                </div>
-
-                <div class="encode-status">
-                  <span class="status-label">编码方式:</span>
-                  <span class="status-badge" :class="encodingMethod">
-                    {{ encodingMethod === 'gpu' ? 'GPU加速' : 'CPU' }}
-                    {{ commMode === 'pipe' ? ' (Pipe)' : '' }}
-                  </span>
-                </div>
-              </div>
+              <!-- 配置面板组件：通信模式 + 图像编码配置 -->
+              <ConfigPanels
+                ref="configPanelsRef"
+                :default-comm-mode="commMode"
+                :default-encode-config="encodeConfig"
+                :pipe-server-status="pipeServerStatus"
+                :comm-connected="commConnected"
+                :encoding-method="encodingMethod"
+                @comm-mode-change="handleCommModeChange"
+                @encode-config-change="handleEncodeConfigChange"
+                @start-pipe-server="startPipeServer"
+                @stop-pipe-server="stopPipeServer"
+              />
             </div>
           </div>
 
@@ -4161,255 +4032,7 @@ onDeactivated(() => {
 
 /* browse-btn:active moved to assets/main.css */
 
-/* 通信模式选择器 */
-.comm-mode-selector {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.comm-mode-card {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 16px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 10px;
-  cursor: pointer;
-  transition: background 0.25s, border-color 0.25s, box-shadow 0.25s;
-}
-
-.comm-mode-card input[type='radio'] {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.comm-mode-card:hover {
-  border-color: rgba(59, 130, 246, 0.5);
-  background: rgba(59, 130, 246, 0.08);
-}
-
-.comm-mode-card.selected {
-  border-color: rgba(102, 187, 106, 0.6);
-  background: rgba(102, 187, 106, 0.12);
-  box-shadow: 0 0 16px rgba(102, 187, 106, 0.15);
-}
-
-.comm-mode-card.selected::before {
-  content: '✓';
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 18px;
-  height: 18px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #66bb6a;
-  color: white;
-  border-radius: 50%;
-  font-size: 11px;
-  font-weight: bold;
-}
-
-.mode-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  flex-shrink: 0;
-  background: rgba(255, 255, 255, 0.04);
-  border-radius: 8px;
-  transition: background 0.25s;
-}
-
-.comm-mode-card:hover .mode-icon {
-  background: rgba(59, 130, 246, 0.15);
-}
-
-.comm-mode-card.selected .mode-icon {
-  background: rgba(102, 187, 106, 0.2);
-}
-
-.mode-icon svg {
-  opacity: 0.6;
-  transition: opacity 0.25s, stroke 0.25s;
-}
-
-.comm-mode-card:hover .mode-icon svg {
-  opacity: 1;
-  stroke: #3b82f6;
-}
-
-.comm-mode-card.selected .mode-icon svg {
-  opacity: 1;
-  stroke: #66bb6a;
-}
-
-.mode-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.mode-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.9);
-  margin-bottom: 2px;
-}
-
-.comm-mode-card.selected .mode-title {
-  color: #66bb6a;
-}
-
-.mode-desc {
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.45);
-  line-height: 1.3;
-}
-
-/* 通信状态显示 */
-.comm-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-  padding: 8px 12px;
-  background: rgba(255, 255, 255, 0.03);
-  border-radius: 6px;
-}
-
-.comm-status .status-label {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.5);
-}
-
-.comm-status .status-badge {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 3px 10px;
-  border-radius: 4px;
-}
-
-.comm-status .status-badge.connected {
-  background: rgba(102, 187, 106, 0.2);
-  color: #66bb6a;
-}
-
-.comm-status .status-badge.disconnected {
-  background: rgba(239, 68, 68, 0.2);
-  color: #ef4444;
-}
-
-/* Pipe 服务器控制 */
-.pipe-server-control {
-  margin-top: 12px;
-  padding: 12px;
-  background: rgba(0, 0, 0, 0.2);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 8px;
-}
-
-.server-status-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-}
-
-.server-status-row .status-label {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.6);
-}
-
-.server-status-row .status-badge {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 3px 10px;
-  border-radius: 4px;
-}
-
-.server-status-row .status-badge.running {
-  background: rgba(102, 187, 106, 0.2);
-  color: #66bb6a;
-}
-
-.server-status-row .status-badge.starting {
-  background: rgba(251, 191, 36, 0.2);
-  color: #fbbf24;
-  animation: pulse 1.5s infinite;
-}
-
-.server-status-row .status-badge.stopped {
-  background: rgba(156, 163, 175, 0.2);
-  color: #9ca3af;
-}
-
-.server-status-row .status-badge.error {
-  background: rgba(239, 68, 68, 0.2);
-  color: #ef4444;
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.6;
-  }
-}
-
-.server-control-buttons {
-  display: flex;
-  gap: 8px;
-}
-
-.server-btn {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 8px 12px;
-  border: none;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.2s, border-color 0.2s, opacity 0.2s;
-}
-
-.server-btn.start {
-  background: rgba(102, 187, 106, 0.15);
-  color: #66bb6a;
-  border: 1px solid rgba(102, 187, 106, 0.3);
-}
-
-.server-btn.start:hover:not(:disabled) {
-  background: rgba(102, 187, 106, 0.25);
-  border-color: rgba(102, 187, 106, 0.5);
-}
-
-.server-btn.stop {
-  background: rgba(239, 68, 68, 0.15);
-  color: #ef4444;
-  border: 1px solid rgba(239, 68, 68, 0.3);
-}
-
-.server-btn.stop:hover:not(:disabled) {
-  background: rgba(239, 68, 68, 0.25);
-  border-color: rgba(239, 68, 68, 0.5);
-}
-
-.server-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
+/* 通信模式和编码配置样式已迁移到 ConfigPanels.vue */
 
 /* WebRTC 分发状态样式 */
 .webrtc-distribute-status {

@@ -216,6 +216,8 @@ const emit = defineEmits<{
   (e: 'config-change', config: EncodeConfig): void
   /** 编码方式变更事件 */
   (e: 'encoding-method-change', method: 'gpu' | 'cpu'): void
+  /** GPU 支持变更事件 */
+  (e: 'gpu-support-change', supported: boolean): void
   /** 帧编码完成事件 */
   (e: 'frame-encoded', blob: Blob, encodingTime: number): void
   /** 基准测试完成事件 */
@@ -287,6 +289,10 @@ function checkGpuSupport(): void {
   // 根据 GPU 支持情况设置默认编码方式
   encodingMethod.value = gpuSupported.value ? 'gpu' : 'cpu'
   console.log('[PerformanceOptimizer] 默认编码方式:', encodingMethod.value)
+  // 通知父组件当前的编码方式（初始同步）
+  emit('encoding-method-change', encodingMethod.value)
+  // 通知父组件 GPU 支持状态
+  emit('gpu-support-change', gpuSupported.value)
 }
 
 // ==================== 编码控制方法 ====================

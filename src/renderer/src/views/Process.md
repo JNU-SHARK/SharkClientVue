@@ -56,23 +56,27 @@ plaintext
 AI 输出校验
 Canvas 逻辑：是否保留canvasRef的初始化和帧绘制逻辑；
 性能逻辑：是否保留requestAnimationFrame的使用，避免卡顿。
+
+
+
+
+
 模块 5：ConfigPanels.vue（配置面板）
 AI 指令
 plaintext
-请拆分Dashboard.vue中的“配置面板模块”到src/components/Dashboard/ConfigPanels.vue，要求：
-1. 包含的功能：
-   - 通信模式切换（handleCommunicationModeChange方法）；
-   - 编码参数配置（handleEncodingConfigChange方法）；
-   - 对应的模板（通信模式下拉框、编码参数输入框、保存按钮）；
-   - 相关样式（.config-panels类下的所有样式）。
-2. 组件内部状态：tempCommunicationMode、tempEncodingConfig；
-3. 接收props：defaultConfig（来自父组件的默认配置）；
-4. 定义emits：config-changed（传递修改后的配置）；
-5. 导入types.ts中的CommunicationMode、EncodingConfig类型；
-6. 输出完整的.vue文件代码。
+
+
+
+
+
+
 AI 输出校验
 配置逻辑：是否保留tempEncodingConfig的双向绑定（如比特率 / FPS 输入）；
 事件触发：是否在保存时触发config-changed，传递完整配置对象。
+
+
+
+
 四、Step3：用 AI 重构根组件 Dashboard.vue
 AI 指令
 plaintext
