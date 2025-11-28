@@ -34,17 +34,17 @@ Props 定义：是否正确声明videoSource的类型（VideoSource）；
 模块 3：RobotStateManager.vue（机器人状态管理）
 AI 指令
 plaintext
-请拆分Dashboard.vue中的“机器人状态管理模块”到src/components/Dashboard/RobotStateManager.vue，要求：
-1. 包含的功能：
-   - 等级切换（switchLevel方法）；
-   - 状态更新（updateHp/updateEnergy方法）；
-   - 配置加载（loadRobotConfig方法）；
-   - 对应的模板（等级选择器、血量/能量条、属性展示）；
-   - 相关样式（.robot-state类下的所有样式）。
-2. 组件内部状态：robotConfig、currentLevel；
-3. 接收props：detectionResults（来自父组件的检测结果，用于触发能量更新）；
-4. 导入types.ts中的RobotConfig类型，constants.ts中的DEFAULT_ROBOT_CONFIG常量；
-5. 输出完整的.vue文件代码。
+、
+
+
+
+
+
+
+
+
+
+
 AI 输出校验
 状态逻辑：是否保留robotConfig的计算逻辑（如等级提升后属性加成）；
 Props 接收：是否正确处理detectionResults的变化（如检测到目标时增加能量）。
