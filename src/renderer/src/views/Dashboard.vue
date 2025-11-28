@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, onActivated, onDeactivated, inject, watch } from 'vue'
 import HudPanel from '../components/HudPanel.vue'
+import VideoSourceManager from '../components/Dashboard/VideoSourceManager.vue'
 import DetectionOverlay, { type Detection } from '../components/DetectionOverlay.vue'
 import CrosshairSettings, { type CrosshairConfig } from '../components/CrosshairSettings.vue'
 import CustomSelect, { type SelectOption } from '../components/CustomSelect.vue'
@@ -294,20 +295,7 @@ const webrtcConnectedClients = ref(0)
 // WebRTC 分发连接管理
 let rtcPeerConnections: Map<string, RTCPeerConnection> = new Map()
 
-/**
- * 浏览并选择视频文件
- */
-const handleBrowseVideoFile = async (): Promise<void> => {
-  try {
-    const path = await window.api.selectFile()
-    if (path) {
-      videoFilePath.value = path
-      console.log('[Dashboard] 选择视频文件:', path)
-    }
-  } catch (error) {
-    console.error('[Dashboard] 选择文件失败:', error)
-  }
-}
+// 文件选择由 VideoSourceManager 子组件管理（若需要，父组件仍可通过 window.api 调用）
 
 /**
  * 运行编码性能测试
@@ -413,6 +401,21 @@ if (window.api?.onPythonServerStatus) {
       detections.value = []
     }
   })
+}
+
+// 子组件 video-connected 事件回调：更新父级状态
+function handleVideoConnected(connected: boolean): void {
+  wasConnected.value = connected
+  if (connected) {
+    cameraStatus.value =
+      videoSource.value === 'camera'
+        ? '摄像头 (直连)'
+        : videoSource.value === 'file'
+        ? '视频文件播放中'
+        : `UDP (${udpConfig.value.port})`
+  } else {
+    cameraStatus.value = '未连接'
+  }
 }
 
 /**
@@ -2068,6 +2071,8 @@ async function connect(): Promise<void> {
       isConnecting.value = false
     }
   })
+
+  // 子组件 video-connected 事件回调：更新父级状态
 }
 
 /**
@@ -2280,12 +2285,7 @@ function handleReload(): void {
 
 // ==================== 生命周期 ====================
 // ==================== 下拉框选项 ====================
-const cameraOptions = computed<SelectOption[]>(() => {
-  return cameraDevices.value.map((device) => ({
-    label: device.label || `摄像头 ${device.deviceId.slice(0, 8)}`,
-    value: device.deviceId
-  }))
-})
+// cameraOptions 已迁移到 VideoSourceManager 组件，父组件无需单独维护。
 
 const robotOptions = computed<SelectOption[]>(() => {
   return robotTypes.value.map((robot) => ({
@@ -2943,169 +2943,14 @@ onDeactivated(() => {
           <div ref="tabsContentEl" class="tabs-content">
             <!-- 视频源标签页 -->
             <div v-show="activeTab === 'video'" class="tab-panel">
-              <div class="panel-section">
-                <h4 class="section-title">
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                  >
-                    <polygon points="23 7 16 12 23 17 23 7"></polygon>
-                    <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
-                  </svg>
-                  输入源选择
-                </h4>
-                <div class="video-source-selector">
-                  <label class="source-card" :class="{ selected: videoSource === 'camera' }">
-                    <input type="radio" v-model="videoSource" value="camera" />
-                    <div class="card-icon">
-                      <svg
-                        width="32"
-                        height="32"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                      >
-                        <path
-                          d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"
-                        ></path>
-                        <circle cx="12" cy="13" r="4"></circle>
-                      </svg>
-                    </div>
-                    <div class="card-content">
-                      <div class="card-title">本地摄像头</div>
-                      <div class="card-desc">使用USB摄像头或内置摄像头</div>
-                    </div>
-                  </label>
-                  <label class="source-card" :class="{ selected: videoSource === 'file' }">
-                    <input type="radio" v-model="videoSource" value="file" />
-                    <div class="card-icon">
-                      <svg
-                        width="32"
-                        height="32"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                      >
-                        <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path>
-                        <polyline points="13 2 13 9 20 9"></polyline>
-                        <polygon points="10 12 16 12 13 17 10 12"></polygon>
-                      </svg>
-                    </div>
-                    <div class="card-content">
-                      <div class="card-title">视频文件</div>
-                      <div class="card-desc">从本地文件播放视频</div>
-                    </div>
-                  </label>
-                  <label class="source-card" :class="{ selected: videoSource === 'udp' }">
-                    <input type="radio" v-model="videoSource" value="udp" />
-                    <div class="card-icon">
-                      <svg
-                        width="32"
-                        height="32"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                      >
-                        <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
-                        <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
-                        <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
-                        <circle cx="12" cy="20" r="1"></circle>
-                      </svg>
-                    </div>
-                    <div class="card-content">
-                      <div class="card-title">UDP 图传</div>
-                      <div class="card-desc">接收网络视频流 (MJPEG)</div>
-                    </div>
-                  </label>
-                </div>
-              </div>
-
-              <!-- 摄像头设备选择 -->
-              <div v-if="videoSource === 'camera'" class="panel-section">
-                <h4 class="section-title">
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                  >
-                    <rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect>
-                    <polyline points="16 3 12 7 8 3"></polyline>
-                  </svg>
-                  摄像头设备
-                </h4>
-                <CustomSelect
-                  v-model="selectedCameraId"
-                  :options="cameraOptions"
-                  placeholder="选择摄像头设备..."
-                />
-                <div class="hint-text">
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                  >
-                    <circle cx="12" cy="12" r="10"></circle>
-                    <line x1="12" y1="16" x2="12" y2="12"></line>
-                    <line x1="12" y1="8" x2="12.01" y2="8"></line>
-                  </svg>
-                  已检测到 {{ cameraDevices.length }} 个摄像头设备
-                </div>
-              </div>
-
-              <!-- 视频文件路径 -->
-              <div v-if="videoSource === 'file'" class="panel-section">
-                <h4 class="section-title">
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                  >
-                    <path
-                      d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
-                    ></path>
-                  </svg>
-                  文件路径
-                </h4>
-                <div class="path-input-group">
-                  <input
-                    v-model="videoFilePath"
-                    type="text"
-                    placeholder="例: e:\\video.mp4"
-                    class="path-input"
-                  />
-                  <button class="browse-btn" @click="handleBrowseVideoFile">
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                    >
-                      <path
-                        d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
-                      ></path>
-                    </svg>
-                    浏览
-                  </button>
-                </div>
-              </div>
+              <VideoSourceManager
+                v-model:video-source="videoSource"
+                v-model:selected-camera-id="selectedCameraId"
+                v-model:video-file-path="videoFilePath"
+                v-model:udp-config="udpConfig"
+                :connected="wasConnected"
+                @video-connected="handleVideoConnected"
+              />
             </div>
 
             <!-- 网络标签页 -->
@@ -5050,117 +4895,9 @@ onDeactivated(() => {
   opacity: 0.7;
 }
 
-/* 视频源卡片选择器 */
-.video-source-selector {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
+/* 视频源卡片选择器: moved to VideoSourceManager component */
 
-.source-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 20px 16px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
-  cursor: pointer;
-  /* 优化：仅对需要的属性应用过渡 */
-  transition:
-    background 0.25s cubic-bezier(0.4, 0, 0.2, 1),
-    border-color 0.25s cubic-bezier(0.4, 0, 0.2, 1),
-    transform 0.25s cubic-bezier(0.4, 0, 0.2, 1),
-    box-shadow 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-  /* GPU 加速 */
-  will-change: transform;
-}
-
-.source-card input[type='radio'] {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.source-card:hover {
-  border-color: rgba(59, 130, 246, 0.5);
-  background: rgba(59, 130, 246, 0.1);
-  transform: translateY(-2px);
-}
-
-.source-card.selected {
-  border-color: rgba(59, 130, 246, 0.6);
-  background: rgba(59, 130, 246, 0.15);
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.1),
-    0 0 20px rgba(59, 130, 246, 0.15);
-}
-
-.source-card.selected::before {
-  content: '✓';
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  width: 22px;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #3b82f6;
-  color: white;
-  border-radius: 50%;
-  font-size: 13px;
-  font-weight: bold;
-}
-
-.card-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 56px;
-  height: 56px;
-  background: rgba(255, 255, 255, 0.04);
-  border-radius: 12px;
-  transition: background 0.25s;
-}
-
-.source-card:hover .card-icon {
-  background: rgba(59, 130, 246, 0.15);
-}
-
-.source-card.selected .card-icon {
-  background: rgba(59, 130, 246, 0.25);
-}
-
-.card-icon svg {
-  opacity: 0.6;
-  transition: opacity 0.25s, stroke 0.25s;
-}
-
-.source-card:hover .card-icon svg,
-.source-card.selected .card-icon svg {
-  opacity: 1;
-  stroke: #3b82f6;
-}
-
-.card-content {
-  text-align: center;
-}
-
-.card-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.9);
-  margin-bottom: 4px;
-}
-
-.card-desc {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.45);
-  line-height: 1.4;
-}
+/* .source-card style moved to VideoSourceManager component */
 
 /* 操作卡片 */
 .action-card {
@@ -5298,17 +5035,7 @@ onDeactivated(() => {
   gap: 10px;
 }
 
-.modal-button-primary,
-.modal-button-secondary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.modal-button-primary svg {
-  width: 16px;
-  height: 16px;
-}
+/* modal-button classes are defined in assets/modals.css */
 
 /* HUD 编辑模式按钮 */
 .hud-edit-btn {
@@ -5335,28 +5062,7 @@ onDeactivated(() => {
 }
 
 /* 路径输入组 */
-.path-input {
-  flex: 1;
-  padding: 10px 14px;
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  color: #fff;
-  border-radius: 8px;
-  font-size: 13px;
-  transition: border-color 0.2s, background 0.2s;
-}
-
-.path-input:focus {
-  outline: none;
-  border-color: rgba(59, 130, 246, 0.5);
-  background: rgba(0, 0, 0, 0.35);
-}
-
-.path-input-group .browse-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
+/* path-input styles are defined in assets/main.css */
 
 .modal-wide {
   width: 900px !important;
@@ -5429,38 +5135,7 @@ onDeactivated(() => {
   font-size: 13px;
 }
 
-/* 路径输入框组样式 */
-.path-input-group {
-  display: flex;
-  gap: 8px;
-  align-items: stretch;
-}
-
-.path-input-group input {
-  flex: 1;
-  padding: 8px 10px;
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.04);
-  color: #fff;
-  border-radius: 6px;
-}
-
-.browse-btn {
-  padding: 8px 16px;
-  border-radius: 6px;
-  border: none;
-  background-color: #3b82f6;
-  color: white;
-  font-weight: 600;
-  font-size: 13px;
-  cursor: pointer;
-  transition: background-color 0.2s;
-  white-space: nowrap;
-}
-
-.browse-btn:hover {
-  background-color: #2563eb;
-}
+/* path-input-group, path-input and browse-btn styles are defined in assets/main.css */
 
 /* 滑块组样式 */
 .slider-group {
@@ -5545,40 +5220,9 @@ onDeactivated(() => {
   font-style: italic;
 }
 
-/* 编码类型选择样式 */
-.codec-select {
-  width: 100%;
-  padding: 8px 12px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(0, 0, 0, 0.3);
-  color: #fff;
-  font-size: 13px;
-  cursor: pointer;
-  transition: border-color 0.2s, background-color 0.2s, box-shadow 0.2s;
-  appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%23888' viewBox='0 0 16 16'%3E%3Cpath d='M4.646 5.646a.5.5 0 0 1 .708 0L8 8.293l2.646-2.647a.5.5 0 0 1 .708.708l-3 3a.5.5 0 0 1-.708 0l-3-3a.5.5 0 0 1 0-.708z'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  padding-right: 30px;
-}
+/* 编码类型选择样式 -> 现在使用 main.css 中的 .codec-select */
 
-.codec-select:hover {
-  border-color: rgba(255, 255, 255, 0.2);
-  background-color: rgba(0, 0, 0, 0.4);
-}
-
-.codec-select:focus {
-  outline: none;
-  border-color: var(--accent, #0ea5e9);
-  box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.2);
-}
-
-.codec-select option {
-  background: #1a1a2e;
-  color: #fff;
-  padding: 8px;
-}
+/* codec-select option moved to assets/main.css */
 
 .codec-hint {
   font-size: 11px;
@@ -5725,9 +5369,7 @@ onDeactivated(() => {
   color: rgba(102, 187, 106, 0.8);
 }
 
-.browse-btn:active {
-  transform: scale(0.98);
-}
+/* browse-btn:active moved to assets/main.css */
 
 /* 通信模式选择器 */
 .comm-mode-selector {

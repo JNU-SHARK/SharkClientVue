@@ -116,6 +116,88 @@ select:disabled {
   background-color: rgba(255, 255, 255, 0.02);
 }
 
+/* Path input group and browse button - global so child components match Dashboard */
+.path-input-group {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.path-input {
+  flex: 1;
+  padding: 10px 14px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #fff;
+  border-radius: 8px;
+  font-size: 13px;
+  transition: border-color 0.2s, background 0.2s;
+}
+.path-input:focus {
+  outline: none;
+  border-color: rgba(59, 130, 246, 0.5);
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.browse-btn {
+  padding: 8px 16px;
+  border-radius: 6px;
+  border: none;
+  background-color: #3b82f6;
+  color: white;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 0.2s;
+  white-space: nowrap;
+}
+.browse-btn:hover {
+  background-color: #2563eb;
+}
+
+/* codec-select option: allow custom background & padding used in dashboard */
+.codec-select option {
+  background-color: #1a1a2e;
+  color: #fff;
+  padding: 8px;
+}
+
+.browse-btn:active {
+  transform: scale(0.98);
+}
+
+/* codec-select global: fixed width used across UIs */
+.codec-select {
+  width: 120px;
+}
+
+/* Camera select: make it fill available space in a path-input-group or flex row */
+.camera-select {
+  box-sizing: border-box;
+  width: 100%;
+  display: block;
+}
+
+/* ensure inputs properly shrink in flex containers */
+.path-input,
+.camera-select,
+.udp-host {
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+/* UDP host/port (consistent with path input & codec select) */
+.udp-host {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  flex: 1;
+}
+.udp-port {
+  width: 120px;
+  min-width: 100px;
+}
+
 body {
   min-height: 100vh;
   color: var(--color-text);
