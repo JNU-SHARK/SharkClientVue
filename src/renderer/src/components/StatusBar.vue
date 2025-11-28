@@ -5,13 +5,8 @@ import { storeToRefs } from 'pinia'
 
 // 获取 store
 const store = useDashboardStore()
-const {
-  matchStatus,
-  score,
-  robotStatusFlags,
-  showRemainingTime,
-  formattedMatchTime
-} = storeToRefs(store)
+const { matchStatus, score, robotStatusFlags, showRemainingTime, formattedMatchTime } =
+  storeToRefs(store)
 
 // 状态标签定义（动态，根据是否有超电调整）
 const STATUS_LABELS = computed<Record<string, string>>(() => {
@@ -127,7 +122,10 @@ defineExpose({
         <div v-for="(label, key) in STATUS_LABELS" :key="key" class="status-item">
           <!-- 常规 LED 指示灯 -->
           <template v-if="key !== 'overcharge'">
-            <div class="led" :class="{ on: robotStatusFlags[key as keyof typeof robotStatusFlags] }"></div>
+            <div
+              class="led"
+              :class="{ on: robotStatusFlags[key as keyof typeof robotStatusFlags] }"
+            ></div>
             <div class="status-name">{{ label }}</div>
           </template>
           <!-- 超电能量条 - 双段显示（缓冲能量 + 超电实际能量） -->
@@ -146,10 +144,14 @@ defineExpose({
             </div>
             <div class="status-name capacitor-label">
               <span class="buffer-label">缓冲</span>
-              <span class="energy-value buffer-value">{{ robotStatusFlags.bufferEnergy || 0 }}</span>
+              <span class="energy-value buffer-value">{{
+                robotStatusFlags.bufferEnergy || 0
+              }}</span>
               <span class="separator">+</span>
               <span class="actual-label">超电</span>
-              <span class="energy-value actual-value">{{ robotStatusFlags.actualEnergy || 0 }}</span>
+              <span class="energy-value actual-value">{{
+                robotStatusFlags.actualEnergy || 0
+              }}</span>
               <span class="unit">J</span>
             </div>
           </template>

@@ -59,7 +59,10 @@ provide('statusBarMethods', {
 })
 
 // 提供机器人状态和更新方法给子组件（保持向后兼容，指向 store）
-provide('robotStatus', computed(() => store.robotStatusFlags))
+provide(
+  'robotStatus',
+  computed(() => store.robotStatusFlags)
+)
 provide('updateRobotStatus', updateRobotStatus)
 
 onMounted(() => {

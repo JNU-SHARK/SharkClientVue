@@ -59,7 +59,7 @@ export const HEAT_SIMULATION_INTERVAL = 200
  */
 export const DEFAULT_UDP_CONFIG = {
   host: '0.0.0.0',
-  port: 5000,
+  port: 3334,
   bufferSize: 65536,
   codec: 'auto' as const
 }
@@ -96,7 +96,8 @@ export const H265_DECODER_CONFIG = {
  * 默认 MQTT 配置
  */
 export const DEFAULT_MQTT_CONFIG = {
-  brokerUrl: 'mqtt://192.168.1.1:1883',
+  brokerUrl: 'mqtt://192.168.12.1:3333',
+  port: 3333,
   clientId: '',
   username: '',
   password: '',

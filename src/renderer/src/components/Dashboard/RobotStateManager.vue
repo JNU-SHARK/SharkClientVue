@@ -603,6 +603,9 @@ watch(
 
 // ==================== 生命周期 ====================
 onMounted(() => {
+  // 初始化时同步状态到全局
+  syncToGlobalStatus()
+  
   if (props.enableSimulation) {
     startStatusSimulation()
   }

@@ -26,6 +26,7 @@
     "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
     "@types/simple-peer": "^9.11.9",
+    "@types/three": "^0.181.0",
     "@types/ws": "^8.18.1",
     "aedes": "^0.51.3",
     "electron-updater": "^6.3.9",
@@ -36,6 +37,7 @@
     "pinia": "^3.0.4",
     "protobufjs": "^7.5.4",
     "simple-peer": "^9.11.1",
+    "three": "^0.181.2",
     "vite-plugin-node-polyfills": "^0.24.0",
     "ws": "^8.18.3"
   },

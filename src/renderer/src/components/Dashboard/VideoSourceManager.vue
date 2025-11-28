@@ -120,15 +120,20 @@
       </div>
 
       <div v-if="selectedVideoSource === 'udp'">
-        <label class="small-label">UDP 设置</label>
-        <div class="row" style="align-items: center">
-          <input v-model="udpHost" type="text" class="udp-host" placeholder="Host" />
-          <input v-model.number="udpPort" type="number" class="udp-port" min="1" max="65535" />
-          <select v-model="udpCodec" class="codec-select">
-            <option v-for="opt in codecOptions" :key="opt.value" :value="opt.value">
-              {{ opt.label }}
-            </option>
-          </select>
+        <div class="info-hint">
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="16" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12.01" y2="8"></line>
+          </svg>
+          <span>UDP 地址、端口和编码类型在"网络"标签页配置</span>
         </div>
       </div>
 
@@ -144,7 +149,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch, computed } from 'vue'
 import type { VideoSource, UdpCodecType } from '../../../../components/Dashboard/types'
-import { DEFAULT_UDP_CONFIG, UDP_CODEC_OPTIONS } from '../../../../components/Dashboard/constants'
+import { DEFAULT_UDP_CONFIG } from '../../../../components/Dashboard/constants'
 
 // ==================== Pinia Store 集成 ====================
 import { useDashboardStore } from '../../store/modules/dashboard'
@@ -185,7 +190,6 @@ const fileDisplay = computed(() => {
 const udpHost = ref<string>(props.udpConfig?.host ?? DEFAULT_UDP_CONFIG.host)
 const udpPort = ref<number>(props.udpConfig?.port ?? DEFAULT_UDP_CONFIG.port)
 const udpCodec = ref<string>(props.udpConfig?.codec ?? DEFAULT_UDP_CONFIG.codec)
-const codecOptions = UDP_CODEC_OPTIONS
 
 let cameraStream: MediaStream | null = null
 

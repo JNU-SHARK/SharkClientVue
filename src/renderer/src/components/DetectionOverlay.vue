@@ -29,9 +29,7 @@ interface CarTrackData {
 }
 
 // 计算实际使用的视频宽高
-const effectiveVideoWidth = computed(
-  () => detectionFrameSize.value.width || videoSize.value.width
-)
+const effectiveVideoWidth = computed(() => detectionFrameSize.value.width || videoSize.value.width)
 const effectiveVideoHeight = computed(
   () => detectionFrameSize.value.height || videoSize.value.height
 )
@@ -619,7 +617,12 @@ function drawDetections() {
 
 // 监听检测结果变化和窗口大小变化
 watch(
-  () => [detections.value, detectionEnabled.value, effectiveVideoWidth.value, effectiveVideoHeight.value],
+  () => [
+    detections.value,
+    detectionEnabled.value,
+    effectiveVideoWidth.value,
+    effectiveVideoHeight.value
+  ],
   () => {
     updateCanvasSize()
     drawDetections()

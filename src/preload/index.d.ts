@@ -283,11 +283,7 @@ export interface RobotAPI {
       }) => void
     ) => () => void
     onHeartbeat: (
-      callback: (data: {
-        clientId: string
-        timestamp: number
-        version: string
-      }) => void
+      callback: (data: { clientId: string; timestamp: number; version: string }) => void
     ) => () => void
     // 本地 Broker API
     startLocalBroker: (port: number) => Promise<{ success: boolean; port?: number; error?: string }>

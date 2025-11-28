@@ -29,6 +29,7 @@ const props = defineProps({
 
 const isCollapsed = ref(false)
 const isPinned = ref(false)
+const isTitleBarHidden = ref(false)
 const position = reactive({
   top: 'auto',
   left: 'auto',
@@ -271,6 +272,29 @@ const stopDrag = (): void => {
   }
 }
 
+// ==================== 双击隐藏/恢复标题栏功能 ====================
+/**
+ * 处理整个面板的双击事件
+ * - 如果标题栏可见，双击标题栏隐藏标题栏
+ * - 如果标题栏隐藏，双击面板任意位置恢复标题栏
+ */
+const handlePanelDoubleClick = (event: MouseEvent): void => {
+  // 如果标题栏已隐藏，双击任意位置恢复
+  if (isTitleBarHidden.value) {
+    isTitleBarHidden.value = false
+    event.stopPropagation()
+  }
+  // 如果标题栏可见，只有双击标题栏才会隐藏（由 handleTitleBarDoubleClick 处理）
+}
+
+/**
+ * 处理标题栏的双击事件 - 隐藏标题栏
+ */
+const handleTitleBarDoubleClick = (event: MouseEvent): void => {
+  isTitleBarHidden.value = true
+  event.stopPropagation() // 阻止冒泡到 handlePanelDoubleClick
+}
+
 // ==================== 调整大小功能 ====================
 const startResize = (event: MouseEvent, direction: string): void => {
   if (!isResizable.value || !rootEl.value) return
@@ -445,6 +469,7 @@ onUnmounted(() => {
       'magnet-active': magnetState.active
     }"
     :style="position"
+    @dblclick="handlePanelDoubleClick"
   >
     <!-- 磁贴引导线 - 移到外部 -->
     <Teleport to="body">
@@ -457,7 +482,12 @@ onUnmounted(() => {
       </Transition>
     </Teleport>
 
-    <div class="hud-header" :class="{ draggable: isDraggable }">
+    <div
+      v-if="!isTitleBarHidden"
+      class="hud-header"
+      :class="{ draggable: isDraggable }"
+      @dblclick="handleTitleBarDoubleClick"
+    >
       <div class="hud-title" @mousedown.left="startDrag">{{ title }}</div>
       <div class="header-buttons" @mousedown.stop>
         <button
@@ -479,6 +509,7 @@ onUnmounted(() => {
         </button>
       </div>
     </div>
+
     <div class="hud-body">
       <slot></slot>
     </div>

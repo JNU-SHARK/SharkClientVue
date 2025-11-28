@@ -1060,7 +1060,7 @@ export function parseMqttMessage(
   payload: string | object
 ): { type: MessageType; data: any } {
   const messageType = parseTopicType(topic)
-  
+
   // 简单的 JSON 解析（旧接口）
   let data: any = null
   try {
@@ -1072,7 +1072,7 @@ export function parseMqttMessage(
   } catch (error) {
     console.error('[MQTT Protocol] JSON 解析失败:', error)
   }
-  
+
   return { type: messageType, data }
 }
 

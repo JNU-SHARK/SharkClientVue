@@ -187,6 +187,7 @@
       </div>
 
       <!-- 连接设置 -->
+      <!-- 网络配置 -->
       <div class="settings-section">
         <div class="section-header">
           <div class="section-icon network">
@@ -209,18 +210,57 @@
             </svg>
           </div>
           <div>
-            <h3 class="section-title">连接设置</h3>
-            <p class="section-desc">机器人通信配置</p>
+            <h3 class="section-title">网络配置</h3>
+            <p class="section-desc">机器人通信协议设置</p>
           </div>
         </div>
+
+        <!-- 统一 IP 地址 -->
+        <div class="config-card">
+          <div class="config-label">
+            <span class="label-text">机器人 IP 地址</span>
+            <span class="label-hint">所有通信协议的统一目标地址</span>
+          </div>
+          <input
+            id="robot-ip"
+            v-model="robotHost"
+            type="text"
+            class="config-input"
+            placeholder="192.168.12.1"
+          />
+        </div>
+
+        <!-- 端口配置网格 -->
         <div class="form-grid">
           <div class="form-item">
-            <label for="host">机器人主机</label>
-            <input id="host" v-model="robotHost" type="text" placeholder="192.168.1.100" />
+            <label for="mqtt-port">MQTT 端口</label>
+            <input id="mqtt-port" v-model="mqttPort" type="number" placeholder="3333" />
           </div>
           <div class="form-item">
-            <label for="port">遥测端口</label>
-            <input id="port" v-model="telemetryPort" type="number" placeholder="8001" />
+            <label for="udp-port">UDP 端口</label>
+            <input id="udp-port" v-model="udpPort" type="number" placeholder="3334" />
+          </div>
+        </div>
+
+        <!-- 连接信息提示 -->
+        <div class="info-tip">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="16" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12.01" y2="8"></line>
+          </svg>
+          <div>
+            <p class="tip-title">网络提示</p>
+            <p class="tip-content">
+              MQTT 用于接收比赛数据，UDP 用于发送控制命令。默认 IP: 192.168.12.1
+            </p>
           </div>
         </div>
       </div>
@@ -341,8 +381,9 @@ import { ref, watch, computed, onMounted, onUnmounted } from 'vue'
 import Versions from '../components/Versions.vue'
 import ConfirmationDialog from '../components/ConfirmationDialog.vue'
 
-const robotHost = ref<string>('192.168.1.100')
-const telemetryPort = ref<number>(8001)
+const robotHost = ref<string>('192.168.12.1')
+const mqttPort = ref<number>(3333)
+const udpPort = ref<number>(3334)
 const isExitDialogVisible = ref(false)
 const isF11Enabled = ref(false)
 const pythonProjectPath = ref('')

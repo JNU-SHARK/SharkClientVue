@@ -9,6 +9,7 @@
 ### 1. 数据结构变化
 
 #### 旧版本（已废弃）
+
 ```typescript
 // 单一的 RadarData 对象包含所有机器人
 const radarData = ref<RadarData>({
@@ -23,6 +24,7 @@ const redRobots = ref<Map<number, RobotStatus>>(new Map())
 ```
 
 #### 新版本
+
 ```typescript
 // 分离的比赛状态和全局单位状态
 const gameStatus = ref<GameStatus>({
@@ -119,6 +121,7 @@ const respawnStatus = reactive<Map<number, RobotRespawnStatus>>(new Map())
 ### 状态访问
 
 #### 旧版本
+
 ```typescript
 const store = useMqttDataStore()
 
@@ -133,6 +136,7 @@ console.log(robot?.hp, robot?.isAlive)
 ```
 
 #### 新版本
+
 ```typescript
 const store = useMqttDataStore()
 
@@ -150,12 +154,14 @@ console.log(robot?.currentHealth, robot?.isAlive, robot?.level)
 ### 计算属性变更
 
 #### 旧版本
+
 ```typescript
-store.redTotalHp  // 红队总血量
+store.redTotalHp // 红队总血量
 store.blueTotalHp // 蓝队总血量
 ```
 
 #### 新版本
+
 ```typescript
 store.redTotalHealth // 红队总血量
 store.blueTotalHealth // 蓝队总血量
@@ -166,6 +172,7 @@ store.blueHealthPercentage // 蓝队血量百分比
 ### 消息处理变更
 
 #### 旧版本
+
 ```typescript
 // 自动解析消息
 store.handleMessage(topic, payload)
@@ -175,6 +182,7 @@ const { type, data } = parseMqttMessage(topic, payload)
 ```
 
 #### 新版本
+
 ```typescript
 // 需要外部先解析消息
 import { parseIncomingMessage } from '@/utils/mqtt_protocol'
@@ -236,14 +244,7 @@ if (hero) {
 // 新版本
 const hero = store.getRobot(1) // 自动判断红/蓝队
 if (hero) {
-  console.log(
-    hero.currentHealth,
-    hero.maxHealth,
-    hero.x,
-    hero.y,
-    hero.level,
-    hero.moduleStatus
-  )
+  console.log(hero.currentHealth, hero.maxHealth, hero.x, hero.y, hero.level, hero.moduleStatus)
 }
 ```
 
@@ -355,7 +356,7 @@ const aliveBlue = computed(() => store.aliveBlueCount)
         <span v-if="!robot.isAlive">💀</span>
       </div>
     </div>
-    
+
     <div class="team blue">
       <h3>蓝队 ({{ aliveBlue }}/7)</h3>
       <div class="hp-bar" :style="{ width: blueHpPercent + '%' }"></div>

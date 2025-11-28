@@ -11,6 +11,7 @@ import DetectionOverlay from '../components/DetectionOverlay.vue'
 import CrosshairSettings, { type CrosshairConfig } from '../components/CrosshairSettings.vue'
 import CustomSelect, { type SelectOption } from '../components/CustomSelect.vue'
 import AmmoPurchaseMenu from '../components/AmmoPurchaseMenu.vue'
+import VehicleAttitude from '../components/VehicleAttitude.vue'
 
 // 导入 Pinia Store
 import { useDashboardStore } from '../store'
@@ -87,9 +88,7 @@ const {
   detectionStatusText,
   detectionStatusClass,
   latencyClass,
-  commConnected,
-  // Actions
-  updateMqttConfig
+  commConnected
 } = store
 
 // 需要响应式的 computed，通过包装保持响应性
@@ -136,8 +135,11 @@ const updateRobotStatus = inject<(updates: Record<string, unknown>) => void>(
 )
 
 // 网络配置（本地保留，不在 store 中）
-const ipAddress = ref('192.168.1.10')
-const serialPort = ref('COM3')
+const ipAddress = ref('192.168.12.1')
+
+// 车辆姿态数据（模拟数据，后续可从 MQTT/UDP 获取）
+const chassisYaw = ref(45) // 底盘朝向角度
+const gimbalYaw = ref(90) // 云台朝向角度
 
 // 最大 MQTT 消息数量常量
 const maxMqttMessages = 50
@@ -799,74 +801,6 @@ async function disconnectMqtt(): Promise<void> {
     console.log('[MQTT] 已断开连接')
   } catch (error) {
     console.error('[MQTT] 断开失败:', error)
-  }
-}
-
-/**
- * 启动本地 MQTT Broker
- */
-async function startLocalBroker(): Promise<void> {
-  if (!window.api?.mqtt?.startLocalBroker) {
-    console.error('[Local Broker] API 不可用')
-    return
-  }
-
-  try {
-    localBrokerStatus.value = 'starting'
-    console.log('[Local Broker] 正在启动，端口:', localBrokerPort.value)
-
-    const result = await window.api.mqtt.startLocalBroker(localBrokerPort.value)
-
-    if (result.success) {
-      localBrokerStatus.value = 'running'
-      console.log('[Local Broker] 启动成功')
-
-      // 如果勾选了使用本地 Broker，自动更新连接地址
-      if (useLocalBroker.value) {
-        updateMqttConfig({ brokerUrl: `mqtt://127.0.0.1:${localBrokerPort.value}` })
-      }
-    } else {
-      localBrokerStatus.value = 'error'
-      console.error('[Local Broker] 启动失败:', result.error)
-    }
-  } catch (error) {
-    localBrokerStatus.value = 'error'
-    console.error('[Local Broker] 启动错误:', error)
-  }
-}
-
-/**
- * 停止本地 MQTT Broker
- */
-async function stopLocalBroker(): Promise<void> {
-  if (!window.api?.mqtt?.stopLocalBroker) {
-    return
-  }
-
-  try {
-    // 先断开 MQTT 客户端连接
-    if (mqttStatus.value === 'connected') {
-      await disconnectMqtt()
-    }
-
-    await window.api.mqtt.stopLocalBroker()
-    localBrokerStatus.value = 'stopped'
-    console.log('[Local Broker] 已停止')
-  } catch (error) {
-    console.error('[Local Broker] 停止失败:', error)
-  }
-}
-
-/**
- * 切换本地 Broker 开关
- */
-async function toggleLocalBroker(): Promise<void> {
-  if (useLocalBroker.value) {
-    // 开启本地 Broker
-    await startLocalBroker()
-  } else {
-    // 关闭本地 Broker
-    await stopLocalBroker()
   }
 }
 
@@ -1737,10 +1671,28 @@ onDeactivated(() => {
 
     <!-- HUD 层：默认不可交互（控制模式），在设置菜单中开启编辑模式 -->
     <div class="hud-layer" :class="{ interactive: isHudInteractive }">
+      <!-- 车辆姿态显示面板 - 位于模块状态左侧 -->
+      <HudPanel
+        title="车辆姿态"
+        :team="selectedTeam || 'red'"
+        :initial-style="{ bottom: '26px', left: '28px', width: '180px', height: '220px' }"
+        :resizable="true"
+      >
+        <div class="vehicle-attitude-container">
+          <VehicleAttitude
+            :chassis-yaw="chassisYaw"
+            :gimbal-yaw="gimbalYaw"
+            :team="selectedTeam || 'red'"
+            :size="140"
+          />
+        </div>
+      </HudPanel>
+
+      <!-- 模块状态面板 - 调整到车辆姿态右侧 -->
       <HudPanel
         title="模块状态"
         :team="selectedTeam"
-        :initial-style="{ bottom: '26px', left: '28px', width: '320px' }"
+        :initial-style="{ bottom: '26px', left: '228px', width: '320px' }"
       >
         <div class="small-body">
           <div class="status-row">
@@ -1769,56 +1721,6 @@ onDeactivated(() => {
             <span>通信:</span> <span class="value status-badge status-active">良好</span>
           </div>
           <div class="status-row"><span>电源:</span> <span class="value">84%</span></div>
-
-          <!-- 性能统计（仅在检测运行时显示） -->
-          <template v-if="detectionEnabled && detectionStats.currentFPS > 0">
-            <div class="status-divider"></div>
-            <div class="status-row">
-              <span>处理FPS:</span>
-              <span class="value text-success">{{ detectionStats.currentFPS }}</span>
-            </div>
-            <div class="status-row">
-              <span>总延迟:</span>
-              <span class="value" :class="latencyClass">{{ detectionStats.totalLatency }}ms</span>
-            </div>
-            <div class="status-divider"></div>
-            <div class="status-row status-detail">
-              <span>├ 帧捕获:</span>
-              <span class="value">{{ detectionStats.captureTime }}ms</span>
-            </div>
-            <div class="status-row status-detail">
-              <span>├ JPEG编码:</span>
-              <span class="value">{{ detectionStats.encodeTime }}ms</span>
-            </div>
-            <div class="status-row status-detail">
-              <span>├ 编码方式:</span>
-              <span
-                class="value"
-                :class="encodingMethod === 'gpu' ? 'text-success' : 'text-warning'"
-              >
-                {{ encodingMethod === 'gpu' ? 'GPU加速' : 'CPU编码' }}
-                {{ commMode === 'pipe' ? ' (Pipe)' : '' }}
-              </span>
-            </div>
-            <div class="status-row status-detail">
-              <span>├ 通信模式:</span>
-              <span class="value" :class="commMode === 'pipe' ? 'text-success' : 'text-info'">
-                {{ commMode === 'pipe' ? 'Named Pipe' : 'WebSocket' }}
-              </span>
-            </div>
-            <div class="status-row status-detail">
-              <span>├ 网络传输:</span>
-              <span class="value">{{ detectionStats.networkTime }}ms</span>
-            </div>
-            <div class="status-row status-detail">
-              <span>├ AI推理:</span>
-              <span class="value text-info">{{ detectionStats.inferenceTime }}ms</span>
-            </div>
-            <div class="status-row status-detail">
-              <span>└ 结果渲染:</span>
-              <span class="value">{{ detectionStats.renderTime }}ms</span>
-            </div>
-          </template>
         </div>
       </HudPanel>
 
@@ -1991,11 +1893,7 @@ onDeactivated(() => {
                 </h4>
                 <div class="form-item">
                   <label for="ip">IP 地址</label>
-                  <input id="ip" v-model="ipAddress" type="text" placeholder="例: 192.168.1.10" />
-                </div>
-                <div class="form-item">
-                  <label for="serial">图传串口</label>
-                  <input id="serial" v-model="serialPort" type="text" placeholder="例: COM3" />
+                  <input id="ip" v-model="ipAddress" type="text" placeholder="例: 192.168.12.1" />
                 </div>
                 <div class="hint-text">
                   <svg
@@ -2010,7 +1908,7 @@ onDeactivated(() => {
                     <line x1="12" y1="16" x2="12" y2="12"></line>
                     <line x1="12" y1="8" x2="12.01" y2="8"></line>
                   </svg>
-                  确保设备在同一局域网内
+                  统一的机器人 IP 地址，UDP 和 MQTT 将使用此地址连接
                 </div>
               </div>
 
@@ -2032,67 +1930,55 @@ onDeactivated(() => {
                   </svg>
                   UDP 图传设置
                 </h4>
-                <div class="form-grid-2col">
-                  <div class="form-item">
-                    <label for="udp-host">监听地址</label>
-                    <input
-                      id="udp-host"
-                      v-model="udpConfig.host"
-                      type="text"
-                      placeholder="0.0.0.0"
-                    />
-                  </div>
-                  <div class="form-item">
-                    <label for="udp-port">UDP 端口</label>
-                    <input
-                      id="udp-port"
-                      v-model.number="udpConfig.port"
-                      type="number"
-                      min="1024"
-                      max="65535"
-                      placeholder="5000"
-                    />
-                  </div>
-                </div>
-
-                <div class="slider-group">
-                  <label class="slider-label">
-                    <span class="label-text">缓冲区大小</span>
-                    <span class="label-value"
-                      >{{ (udpConfig.bufferSize / 1024).toFixed(0) }} KB</span
-                    >
-                  </label>
-                  <input
-                    type="range"
-                    v-model.number="udpConfig.bufferSize"
-                    min="16384"
-                    max="262144"
-                    step="16384"
-                    class="slider"
-                  />
-                  <div class="slider-hint">较大的缓冲区可接收更大的帧，但会增加延迟</div>
-                </div>
-
-                <!-- 编码类型选择 -->
                 <div class="form-item">
-                  <label for="udp-codec">编码类型</label>
-                  <select id="udp-codec" v-model="udpConfig.codec" class="codec-select">
-                    <option v-for="opt in codecOptions" :key="opt.value" :value="opt.value">
-                      {{ opt.label }}
-                    </option>
-                  </select>
-                  <div class="codec-hint">
-                    <template v-if="udpConfig.codec === 'auto'"> 自动检测帧格式（推荐） </template>
-                    <template v-else-if="udpConfig.codec === 'mjpeg'">
-                      MJPEG: 低延迟，兼容性好
-                    </template>
-                    <template v-else-if="udpConfig.codec === 'h264'">
-                      H.264: 高压缩率，需 WebCodecs 支持
-                    </template>
-                    <template v-else-if="udpConfig.codec === 'h265'">
-                      H.265: 更高压缩率，部分浏览器可能不支持
-                    </template>
+                  <label for="udp-port">监听端口</label>
+                  <input
+                    id="udp-port"
+                    v-model.number="udpConfig.port"
+                    type="number"
+                    min="1024"
+                    max="65535"
+                    placeholder="3334"
+                  />
+                </div>
+
+                <!-- 编码类型和缓冲区大小 - 放在一排 -->
+                <div class="form-row-group">
+                  <div class="form-item flex-1">
+                    <label for="udp-codec">编码类型</label>
+                    <select id="udp-codec" v-model="udpConfig.codec" class="codec-select">
+                      <option v-for="opt in codecOptions" :key="opt.value" :value="opt.value">
+                        {{ opt.label }}
+                      </option>
+                    </select>
                   </div>
+                  <div class="form-item flex-1">
+                    <label for="udp-buffer">缓冲区大小</label>
+                    <select
+                      id="udp-buffer"
+                      v-model.number="udpConfig.bufferSize"
+                      class="buffer-select"
+                    >
+                      <option :value="16384">16 KB</option>
+                      <option :value="32768">32 KB</option>
+                      <option :value="65536">64 KB</option>
+                      <option :value="131072">128 KB</option>
+                      <option :value="262144">256 KB</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="codec-hint">
+                  <template v-if="udpConfig.codec === 'auto'"> 自动检测帧格式（推荐） </template>
+                  <template v-else-if="udpConfig.codec === 'mjpeg'">
+                    MJPEG: 低延迟，兼容性好
+                  </template>
+                  <template v-else-if="udpConfig.codec === 'h264'">
+                    H.264: 高压缩率，需 WebCodecs 支持
+                  </template>
+                  <template v-else-if="udpConfig.codec === 'h265'">
+                    H.265: 更高压缩率，部分浏览器可能不支持
+                  </template>
                 </div>
 
                 <!-- UDP 连接状态 -->
@@ -2139,29 +2025,6 @@ onDeactivated(() => {
                   </template>
                 </div>
 
-                <div class="udp-control-buttons">
-                  <button
-                    class="udp-btn start"
-                    :disabled="udpStreamStatus === 'connected' || udpStreamStatus === 'connecting'"
-                    @click="startUdpStream"
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                      <polygon points="5 3 19 12 5 21 5 3"></polygon>
-                    </svg>
-                    启动接收
-                  </button>
-                  <button
-                    class="udp-btn stop"
-                    :disabled="udpStreamStatus !== 'connected' && udpStreamStatus !== 'connecting'"
-                    @click="stopUdpStream"
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                      <rect x="6" y="6" width="12" height="12"></rect>
-                    </svg>
-                    停止接收
-                  </button>
-                </div>
-
                 <div class="hint-text">
                   <svg
                     width="14"
@@ -2197,63 +2060,15 @@ onDeactivated(() => {
                   MQTT 通信
                 </h4>
 
-                <!-- 本地 Broker 选项 -->
-                <div class="local-broker-section">
-                  <div class="form-item checkbox-item">
-                    <label class="checkbox-label">
-                      <input type="checkbox" v-model="useLocalBroker" @change="toggleLocalBroker" />
-                      <span>使用本地 Broker</span>
-                    </label>
-                  </div>
-
-                  <template v-if="useLocalBroker">
-                    <div class="local-broker-config">
-                      <div class="form-item inline-form">
-                        <label for="local-broker-port">本地端口</label>
-                        <input
-                          id="local-broker-port"
-                          v-model.number="localBrokerPort"
-                          type="number"
-                          min="1024"
-                          max="65535"
-                          placeholder="1883"
-                          :disabled="localBrokerStatus === 'running'"
-                          class="port-input"
-                        />
-                        <span
-                          class="broker-status-badge"
-                          :class="{
-                            running: localBrokerStatus === 'running',
-                            starting: localBrokerStatus === 'starting',
-                            stopped: localBrokerStatus === 'stopped',
-                            error: localBrokerStatus === 'error'
-                          }"
-                        >
-                          {{
-                            localBrokerStatus === 'running'
-                              ? '运行中'
-                              : localBrokerStatus === 'starting'
-                                ? '启动中...'
-                                : localBrokerStatus === 'error'
-                                  ? '错误'
-                                  : '已停止'
-                          }}
-                        </span>
-                      </div>
-                      <div class="local-broker-hint">
-                        本地 Broker 启动后，其他设备可通过此电脑的 IP 连接
-                      </div>
-                    </div>
-                  </template>
-                </div>
-
-                <div class="form-item" v-if="!useLocalBroker">
-                  <label for="mqtt-broker">Broker 地址</label>
+                <div class="form-item">
+                  <label for="mqtt-port">MQTT 端口</label>
                   <input
-                    id="mqtt-broker"
-                    v-model="mqttConfig.brokerUrl"
-                    type="text"
-                    placeholder="mqtt://192.168.1.1:1883"
+                    id="mqtt-port"
+                    v-model.number="mqttConfig.port"
+                    type="number"
+                    min="1024"
+                    max="65535"
+                    placeholder="1883"
                   />
                 </div>
 
@@ -2320,29 +2135,6 @@ onDeactivated(() => {
                       </div>
                     </div>
                   </template>
-                </div>
-
-                <div class="mqtt-control-buttons">
-                  <button
-                    class="mqtt-btn start"
-                    :disabled="mqttStatus === 'connected' || mqttStatus === 'connecting'"
-                    @click="connectMqtt"
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                      <polygon points="5 3 19 12 5 21 5 3"></polygon>
-                    </svg>
-                    连接
-                  </button>
-                  <button
-                    class="mqtt-btn stop"
-                    :disabled="mqttStatus !== 'connected'"
-                    @click="disconnectMqtt"
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                      <rect x="6" y="6" width="12" height="12"></rect>
-                    </svg>
-                    断开
-                  </button>
                 </div>
 
                 <div class="hint-text">
@@ -2924,6 +2716,16 @@ onDeactivated(() => {
 /* HUD 内的面板需要能接收事件 */
 .hud-layer.interactive :deep(.hud) {
   pointer-events: auto;
+}
+
+/* 车辆姿态容器样式 */
+.vehicle-attitude-container {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
 }
 
 /* HUD 编辑模式指示器 */
@@ -3551,6 +3353,17 @@ onDeactivated(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.form-row-group {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+}
+
+.form-item.flex-1 {
+  flex: 1;
+  min-width: 0;
 }
 
 .form-item label {

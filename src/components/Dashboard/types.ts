@@ -101,6 +101,7 @@ export interface UdpStats {
  */
 export interface MqttConfig {
   brokerUrl: string
+  port: number
   clientId: string
   username: string
   password: string
