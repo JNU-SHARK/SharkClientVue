@@ -434,13 +434,13 @@ function createWindow(): void {
   // 根据机器人名称获取配置
   ipcMain.handle('get-robot-config-by-name', (_event, robotName: string) => {
     if (!robotConfig) return null
-    
+
     const mapping = robotConfig.robotMappings[robotName]
     if (!mapping) return null
-    
+
     const typeConfig = robotConfig.robotTypes[mapping.type]
     if (!typeConfig) return null
-    
+
     return {
       ...mapping,
       typeConfig

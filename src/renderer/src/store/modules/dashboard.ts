@@ -25,7 +25,10 @@ import type {
   DetectionStats,
   GlobalConfig,
   GlobalState,
-  Detection
+  Detection,
+  MatchStatus,
+  Score,
+  RobotStatusFlags
 } from '../../../../components/Dashboard/types'
 
 // ==================== 常量导入 ====================
@@ -46,7 +49,10 @@ import {
   DEFAULT_CAPACITOR_ENERGY,
   DEFAULT_EXCHANGEABLE_AMMO,
   MAX_MQTT_MESSAGES,
-  PERFORMANCE_PRESETS
+  PERFORMANCE_PRESETS,
+  DEFAULT_MATCH_DURATION,
+  DEFAULT_SCORE,
+  DEFAULT_ROBOT_STATUS_FLAGS
 } from '../../../../components/Dashboard/constants'
 
 // ==================== Store 定义 ====================
@@ -96,6 +102,7 @@ export const useDashboardStore = defineStore('dashboard', () => {
   const isConnecting = ref(false)
   const wasConnected = ref(false)
   const videoElement = ref<HTMLVideoElement | null>(null)
+  const videoSize = ref({ width: 0, height: 0 }) // 视频尺寸
 
   // ==================== 检测状态 ====================
   const detectionEnabled = ref(false)
@@ -129,6 +136,14 @@ export const useDashboardStore = defineStore('dashboard', () => {
   const exchangeableAmmo = ref(DEFAULT_EXCHANGEABLE_AMMO)
   const bufferEnergy = ref(DEFAULT_BUFFER_ENERGY)
   const capacitorEnergy = ref(DEFAULT_CAPACITOR_ENERGY)
+
+  // ==================== 比赛状态 (StatusBar) ====================
+  const matchStatus = ref<MatchStatus>('waiting')
+  const matchRemainingTime = ref(DEFAULT_MATCH_DURATION)
+  const score = ref<Score>({ ...DEFAULT_SCORE })
+  const robotStatusFlags = ref<RobotStatusFlags>({ ...DEFAULT_ROBOT_STATUS_FLAGS })
+  const showRemainingTime = ref(true)
+  let matchTimer: ReturnType<typeof setInterval> | null = null
 
   // ==================== 性能状态 ====================
   const enableSimulation = ref(false)
@@ -682,6 +697,99 @@ export const useDashboardStore = defineStore('dashboard', () => {
     enableSimulation.value = !enableSimulation.value
   }
 
+  // ==================== 比赛状态 Actions ====================
+
+  /**
+   * 格式化剩余时间为 MM:SS
+   */
+  const formattedMatchTime = computed(() => {
+    const minutes = Math.floor(matchRemainingTime.value / 60)
+    const seconds = matchRemainingTime.value % 60
+    return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`
+  })
+
+  /**
+   * 设置比赛状态
+   */
+  function setMatchStatus(status: MatchStatus): void {
+    const oldStatus = matchStatus.value
+    matchStatus.value = status
+
+    if (status === 'running' && oldStatus !== 'running') {
+      startMatchTimer()
+    } else if (status !== 'running' && oldStatus === 'running') {
+      stopMatchTimer()
+    }
+
+    // 重置时间（如果需要）
+    if (status === 'waiting') {
+      matchRemainingTime.value = DEFAULT_MATCH_DURATION
+    }
+  }
+
+  /**
+   * 启动比赛计时器
+   */
+  function startMatchTimer(): void {
+    if (matchTimer || matchStatus.value !== 'running') return
+
+    matchTimer = setInterval(() => {
+      if (matchRemainingTime.value > 0) {
+        matchRemainingTime.value--
+      } else {
+        stopMatchTimer()
+        matchStatus.value = 'waiting'
+      }
+    }, 1000)
+  }
+
+  /**
+   * 停止比赛计时器
+   */
+  function stopMatchTimer(): void {
+    if (matchTimer) {
+      clearInterval(matchTimer)
+      matchTimer = null
+    }
+  }
+
+  /**
+   * 更新比分
+   */
+  function updateScore(team: 'red' | 'blue', increment: number): void {
+    if (team === 'red') {
+      score.value.red = Math.max(0, score.value.red + increment)
+    } else {
+      score.value.blue = Math.max(0, score.value.blue + increment)
+    }
+  }
+
+  /**
+   * 重置比分
+   */
+  function resetScore(): void {
+    score.value = { ...DEFAULT_SCORE }
+  }
+
+  /**
+   * 更新机器人状态标志
+   */
+  function updateRobotStatusFlags(flags: Partial<RobotStatusFlags>): void {
+    Object.assign(robotStatusFlags.value, flags)
+  }
+
+  /**
+   * 弹丸购买操作
+   */
+  function purchaseAmmoFromExchange(amount: number): void {
+    const actualAmount = Math.min(amount, exchangeableAmmo.value)
+    if (actualAmount > 0) {
+      remainingAmmo.value += actualAmount
+      exchangeableAmmo.value -= actualAmount
+      console.log(`[Store] 购买弹丸: ${actualAmount}，当前弹量: ${remainingAmmo.value}`)
+    }
+  }
+
   /**
    * 重置所有状态到默认值
    */
@@ -741,6 +849,7 @@ export const useDashboardStore = defineStore('dashboard', () => {
     isConnecting,
     wasConnected,
     videoElement,
+    videoSize,
 
     // 检测状态
     detectionEnabled,
@@ -774,6 +883,14 @@ export const useDashboardStore = defineStore('dashboard', () => {
     exchangeableAmmo,
     bufferEnergy,
     capacitorEnergy,
+
+    // 比赛状态 (StatusBar)
+    matchStatus,
+    matchRemainingTime,
+    score,
+    robotStatusFlags,
+    showRemainingTime,
+    formattedMatchTime,
 
     // 性能状态
     enableSimulation,
@@ -860,6 +977,15 @@ export const useDashboardStore = defineStore('dashboard', () => {
     toggleHudInteractive,
     setHudInteractive,
     toggleSimulation,
+
+    // Actions - 比赛状态控制
+    setMatchStatus,
+    startMatchTimer,
+    stopMatchTimer,
+    updateScore,
+    resetScore,
+    updateRobotStatusFlags,
+    purchaseAmmoFromExchange,
 
     // Actions - 重置
     resetState

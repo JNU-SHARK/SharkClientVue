@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue'
 
 interface Props {
-  currentAmmo: number      // 当前弹量
+  currentAmmo: number // 当前弹量
   exchangeableAmmo: number // 可兑换弹量
 }
 
@@ -32,9 +32,7 @@ const actualPurchaseAmount = computed(() => {
 // 处理选项点击（双击确认）
 function handleOptionClick(amount: number): void {
   const now = Date.now()
-  const isDoubleClick = 
-    lastClickedAmount.value === amount && 
-    now - lastClickTime.value < 400
+  const isDoubleClick = lastClickedAmount.value === amount && now - lastClickTime.value < 400
 
   if (isDoubleClick && props.exchangeableAmmo > 0) {
     // 双击确认购买
@@ -61,10 +59,17 @@ function closeMenu(): void {
       <div class="ammo-purchase-modal">
         <!-- 关闭按钮 -->
         <button class="modal-close-btn" @click="closeMenu">×</button>
-        
+
         <!-- 标题 -->
         <h3 class="modal-title">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
             <circle cx="12" cy="12" r="10"></circle>
             <circle cx="12" cy="12" r="3"></circle>
           </svg>
@@ -80,7 +85,10 @@ function closeMenu(): void {
           <div class="status-divider">/</div>
           <div class="status-item">
             <span class="status-label">可兑换</span>
-            <span class="status-value exchangeable" :class="{ low: exchangeableAmmo < 50, empty: exchangeableAmmo <= 0 }">
+            <span
+              class="status-value exchangeable"
+              :class="{ low: exchangeableAmmo < 50, empty: exchangeableAmmo <= 0 }"
+            >
               {{ exchangeableAmmo }}
             </span>
           </div>
@@ -109,15 +117,11 @@ function closeMenu(): void {
 
         <!-- 操作提示 -->
         <div class="purchase-hint">
-          <span v-if="exchangeableAmmo <= 0" class="hint-warning">
-            ⚠ 无可兑换弹丸
-          </span>
+          <span v-if="exchangeableAmmo <= 0" class="hint-warning"> ⚠ 无可兑换弹丸 </span>
           <span v-else-if="selectedAmount">
             双击确认购买 <strong>{{ actualPurchaseAmount }}</strong> 发弹丸
           </span>
-          <span v-else>
-            选择购买数量，双击确认
-          </span>
+          <span v-else> 选择购买数量，双击确认 </span>
         </div>
       </div>
     </div>
@@ -344,7 +348,9 @@ function closeMenu(): void {
 
 .modal-fade-enter-active .ammo-purchase-modal,
 .modal-fade-leave-active .ammo-purchase-modal {
-  transition: transform 0.2s ease, opacity 0.2s ease;
+  transition:
+    transform 0.2s ease,
+    opacity 0.2s ease;
 }
 
 .modal-fade-enter-from .ammo-purchase-modal,

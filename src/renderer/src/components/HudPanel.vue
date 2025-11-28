@@ -392,7 +392,7 @@ const stopResize = (): void => {
 
 onMounted(() => {
   Object.assign(position, props.initialStyle)
-  
+
   // 解析尺寸约束
   if (props.initialStyle.minWidth) {
     sizeConstraints.minWidth = parseInt(props.initialStyle.minWidth)
@@ -406,7 +406,7 @@ onMounted(() => {
   if (props.initialStyle.maxHeight) {
     sizeConstraints.maxHeight = parseInt(props.initialStyle.maxHeight)
   }
-  
+
   // 延迟到 DOM 完全渲染后，根据实际位置判断倾斜方向
   nextTick(() => {
     // 额外延迟确保 CSS 布局完成（特别是 right 定位的元素）
@@ -419,7 +419,7 @@ onMounted(() => {
       }
     }, 50)
   })
-  
+
   registerPanel(rootEl)
 })
 

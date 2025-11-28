@@ -62,7 +62,8 @@ const api: RobotAPI = {
 
   // --- 新增: 获取机器人配置 ---
   getRobotConfig: () => ipcRenderer.invoke('get-robot-config'),
-  getRobotConfigByName: (robotName: string) => ipcRenderer.invoke('get-robot-config-by-name', robotName),
+  getRobotConfigByName: (robotName: string) =>
+    ipcRenderer.invoke('get-robot-config-by-name', robotName),
 
   // --- F11 快捷键控制 ---
   setF11Shortcut: (enabled: boolean) => ipcRenderer.send('set-f11-shortcut', enabled),
@@ -181,12 +182,8 @@ const api: RobotAPI = {
       qos?: 0 | 1 | 2
       retain?: boolean
     }) => ipcRenderer.invoke('mqtt-publish', data),
-    publishRaw: (data: {
-      topic: string
-      message: string
-      qos?: 0 | 1 | 2
-      retain?: boolean
-    }) => ipcRenderer.invoke('mqtt-publish-raw', data),
+    publishRaw: (data: { topic: string; message: string; qos?: 0 | 1 | 2; retain?: boolean }) =>
+      ipcRenderer.invoke('mqtt-publish-raw', data),
     subscribe: (topics: string | string[]) => ipcRenderer.invoke('mqtt-subscribe', topics),
     unsubscribe: (topics: string | string[]) => ipcRenderer.invoke('mqtt-unsubscribe', topics),
     getStatus: () => ipcRenderer.invoke('mqtt-get-status'),
@@ -207,6 +204,7 @@ const api: RobotAPI = {
         data: object | string
         raw: string
         timestamp: number
+        parseSuccess?: boolean
       }) => void
     ) => {
       const listener = (
@@ -217,6 +215,7 @@ const api: RobotAPI = {
           data: object | string
           raw: string
           timestamp: number
+          parseSuccess?: boolean
         }
       ): void => callback(data)
       ipcRenderer.on('mqtt-message', listener)
@@ -224,15 +223,93 @@ const api: RobotAPI = {
         ipcRenderer.removeListener('mqtt-message', listener)
       }
     },
+    // 类型化消息监听器
+    onRobotStatus: (
+      callback: (data: {
+        robotId: number
+        team: 'red' | 'blue'
+        hp: number
+        maxHp: number
+        x: number
+        y: number
+        yaw: number
+        isAlive: boolean
+        timestamp: number
+      }) => void
+    ) => {
+      const listener = (_event: IpcRendererEvent, data: Parameters<typeof callback>[0]): void =>
+        callback(data)
+      ipcRenderer.on('mqtt-robot-status', listener)
+      return () => {
+        ipcRenderer.removeListener('mqtt-robot-status', listener)
+      }
+    },
+    onDetectionList: (
+      callback: (data: {
+        detections: Array<{
+          x1: number
+          y1: number
+          x2: number
+          y2: number
+          classId: number
+          className: string
+          confidence: number
+          team: 'red' | 'blue' | 'neutral'
+        }>
+        frameId: number
+        timestamp: number
+        inferenceTime: number
+      }) => void
+    ) => {
+      const listener = (_event: IpcRendererEvent, data: Parameters<typeof callback>[0]): void =>
+        callback(data)
+      ipcRenderer.on('mqtt-detection-list', listener)
+      return () => {
+        ipcRenderer.removeListener('mqtt-detection-list', listener)
+      }
+    },
+    onRadarData: (
+      callback: (data: {
+        robots: Array<{
+          robotId: number
+          team: 'red' | 'blue'
+          hp: number
+          maxHp: number
+          x: number
+          y: number
+          yaw: number
+          isAlive: boolean
+          timestamp: number
+        }>
+        timestamp: number
+        gameStage: number
+        remainingTime: number
+      }) => void
+    ) => {
+      const listener = (_event: IpcRendererEvent, data: Parameters<typeof callback>[0]): void =>
+        callback(data)
+      ipcRenderer.on('mqtt-radar-data', listener)
+      return () => {
+        ipcRenderer.removeListener('mqtt-radar-data', listener)
+      }
+    },
+    onHeartbeat: (
+      callback: (data: { clientId: string; timestamp: number; version: string }) => void
+    ) => {
+      const listener = (_event: IpcRendererEvent, data: Parameters<typeof callback>[0]): void =>
+        callback(data)
+      ipcRenderer.on('mqtt-heartbeat', listener)
+      return () => {
+        ipcRenderer.removeListener('mqtt-heartbeat', listener)
+      }
+    },
     // 本地 Broker API
     startLocalBroker: (port: number) => ipcRenderer.invoke('mqtt-start-local-broker', port),
     stopLocalBroker: () => ipcRenderer.invoke('mqtt-stop-local-broker'),
     getLocalBrokerStatus: () => ipcRenderer.invoke('mqtt-get-local-broker-status'),
     onLocalBrokerStatus: (callback: (data: { status: string; port: number }) => void) => {
-      const listener = (
-        _event: IpcRendererEvent,
-        data: { status: string; port: number }
-      ): void => callback(data)
+      const listener = (_event: IpcRendererEvent, data: { status: string; port: number }): void =>
+        callback(data)
       ipcRenderer.on('mqtt-broker-status', listener)
       return () => {
         ipcRenderer.removeListener('mqtt-broker-status', listener)

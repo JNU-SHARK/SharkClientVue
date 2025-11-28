@@ -232,6 +232,7 @@ DetectionOverlay.vue (车辆跟踪 HUD)
 ```
 
 **延迟对比**:
+
 - HTTP: ~50-100ms
 - Named Pipe: ~15-30ms (含推理)
 

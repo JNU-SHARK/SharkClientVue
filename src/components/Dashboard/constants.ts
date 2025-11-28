@@ -234,12 +234,7 @@ export const DEFAULT_CAMERA_STATUS = '未连接'
 /**
  * 虚拟摄像头过滤关键词
  */
-export const VIRTUAL_CAMERA_KEYWORDS = [
-  'virtual',
-  'obs',
-  'eshare',
-  'snap camera'
-] as const
+export const VIRTUAL_CAMERA_KEYWORDS = ['virtual', 'obs', 'eshare', 'snap camera'] as const
 
 // ==================== WebRTC 常量 ====================
 
@@ -291,4 +286,35 @@ export const DEFAULT_MQTT_STATS = {
   messagesSent: 0,
   messagesReceived: 0,
   lastMessageTime: 0
+}
+
+// ==================== 比赛状态常量 ====================
+
+/**
+ * 默认比赛时长 (秒)
+ */
+export const DEFAULT_MATCH_DURATION = 10 * 60
+
+/**
+ * 默认比分
+ */
+export const DEFAULT_SCORE = {
+  red: 0,
+  blue: 0
+}
+
+/**
+ * 默认机器人状态标志
+ */
+export const DEFAULT_ROBOT_STATUS_FLAGS = {
+  aimAssist: false,
+  gyro: false,
+  deployed: false,
+  noAmmo: false,
+  overcharge: 0,
+  bufferEnergy: 60,
+  actualEnergy: 0,
+  maxBufferEnergy: 60,
+  maxActualEnergy: 150,
+  hasCapacitor: true
 }

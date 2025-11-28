@@ -5,14 +5,14 @@
 robotTypes:
   # 英雄机器人 - 高血量、高火力
   hero:
-    name: "英雄"
+    name: '英雄'
     maxLevel: 3
-    hasCapacitor: true  # 是否有超级电容
+    hasCapacitor: true # 是否有超级电容
     levels:
       1:
         maxHealth: 500
-        maxPower: 55      # 功率上限 (W)
-        bufferEnergy: 60  # 底盘缓冲能量 (J)
+        maxPower: 55 # 功率上限 (W)
+        bufferEnergy: 60 # 底盘缓冲能量 (J)
         capacitorMax: 200 # 超电容量上限 (J)
       2:
         maxHealth: 600
@@ -27,7 +27,7 @@ robotTypes:
 
   # 步兵机器人 - 标准配置
   infantry:
-    name: "步兵"
+    name: '步兵'
     maxLevel: 3
     hasCapacitor: true
     levels:
@@ -49,7 +49,7 @@ robotTypes:
 
   # 哨兵机器人 - 自动防御
   sentry:
-    name: "哨兵"
+    name: '哨兵'
     maxLevel: 3
     hasCapacitor: true
     levels:
@@ -71,9 +71,9 @@ robotTypes:
 
   # 工程机器人 - 无超电、特殊功能
   engineer:
-    name: "工程"
+    name: '工程'
     maxLevel: 3
-    hasCapacitor: false  # 工程无超级电容
+    hasCapacitor: false # 工程无超级电容
     levels:
       1:
         maxHealth: 300
@@ -93,14 +93,14 @@ robotTypes:
 
   # 无人机 - 空中单位、无超电
   drone:
-    name: "无人机"
+    name: '无人机'
     maxLevel: 2
-    hasCapacitor: false  # 无人机无超级电容
+    hasCapacitor: false # 无人机无超级电容
     levels:
       1:
         maxHealth: 100
         maxPower: 30
-        bufferEnergy: 0   # 无人机无底盘缓冲
+        bufferEnergy: 0 # 无人机无底盘缓冲
         capacitorMax: 0
       2:
         maxHealth: 150
@@ -110,7 +110,7 @@ robotTypes:
 
   # 平衡步兵 - 双轮平衡
   balance:
-    name: "平衡步兵"
+    name: '平衡步兵'
     maxLevel: 3
     hasCapacitor: true
     levels:
@@ -132,12 +132,12 @@ robotTypes:
 
   # 雷达站 - 观测单位
   radar:
-    name: "雷达站"
+    name: '雷达站'
     maxLevel: 1
     hasCapacitor: false
     levels:
       1:
-        maxHealth: 0       # 雷达站通常无血量概念
+        maxHealth: 0 # 雷达站通常无血量概念
         maxPower: 0
         bufferEnergy: 0
         capacitorMax: 0
@@ -145,17 +145,17 @@ robotTypes:
 # 机器人选择列表（与 RoboSelect.yaml 关联）
 # 格式: 显示名称 -> 类型映射
 robotMappings:
-  "红方1号英雄": { type: "hero", team: "red", number: 1 }
-  "蓝方1号英雄": { type: "hero", team: "blue", number: 1 }
-  "红方3号步兵": { type: "infantry", team: "red", number: 3 }
-  "蓝方3号步兵": { type: "infantry", team: "blue", number: 3 }
-  "红方4号步兵": { type: "infantry", team: "red", number: 4 }
-  "蓝方4号步兵": { type: "infantry", team: "blue", number: 4 }
-  "红方2号工程": { type: "engineer", team: "red", number: 2 }
-  "蓝方2号工程": { type: "engineer", team: "blue", number: 2 }
-  "红方6号无人机": { type: "drone", team: "red", number: 6 }
-  "蓝方6号无人机": { type: "drone", team: "blue", number: 6 }
-  "红方7号哨兵": { type: "sentry", team: "red", number: 7 }
-  "蓝方7号哨兵": { type: "sentry", team: "blue", number: 7 }
-  "红方雷达站": { type: "radar", team: "red", number: 0 }
-  "蓝方雷达站": { type: "radar", team: "blue", number: 0 }
+  '红方1号英雄': { type: 'hero', team: 'red', number: 1 }
+  '蓝方1号英雄': { type: 'hero', team: 'blue', number: 1 }
+  '红方3号步兵': { type: 'infantry', team: 'red', number: 3 }
+  '蓝方3号步兵': { type: 'infantry', team: 'blue', number: 3 }
+  '红方4号步兵': { type: 'infantry', team: 'red', number: 4 }
+  '蓝方4号步兵': { type: 'infantry', team: 'blue', number: 4 }
+  '红方2号工程': { type: 'engineer', team: 'red', number: 2 }
+  '蓝方2号工程': { type: 'engineer', team: 'blue', number: 2 }
+  '红方6号无人机': { type: 'drone', team: 'red', number: 6 }
+  '蓝方6号无人机': { type: 'drone', team: 'blue', number: 6 }
+  '红方7号哨兵': { type: 'sentry', team: 'red', number: 7 }
+  '蓝方7号哨兵': { type: 'sentry', team: 'blue', number: 7 }
+  '红方雷达站': { type: 'radar', team: 'red', number: 0 }
+  '蓝方雷达站': { type: 'radar', team: 'blue', number: 0 }

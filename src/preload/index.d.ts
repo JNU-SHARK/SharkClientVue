@@ -82,12 +82,12 @@ export interface RobotAPI {
 
   getAppInfo: () => Promise<{ name: string; version: string }>
   getRobotTypes: () => Promise<string[]>
-  
+
   // --- 新增: 机器人配置 API ---
   getRobotConfig: () => Promise<RobotConfigFile | null>
   getRobotConfigByName: (robotName: string) => Promise<RobotConfigResult | null>
   // --- 结束 ---
-  
+
   setF11Shortcut: (enabled: boolean) => void
   logWorkerMessage: (message: string) => void // 新增
   getRandomBytes: (size: number) => Buffer // 新增, 用于 WebRTC shim
@@ -230,6 +230,63 @@ export interface RobotAPI {
         data: object | string
         raw: string
         timestamp: number
+        parseSuccess?: boolean
+      }) => void
+    ) => () => void
+    // 类型化消息监听器
+    onRobotStatus: (
+      callback: (data: {
+        robotId: number
+        team: 'red' | 'blue'
+        hp: number
+        maxHp: number
+        x: number
+        y: number
+        yaw: number
+        isAlive: boolean
+        timestamp: number
+      }) => void
+    ) => () => void
+    onDetectionList: (
+      callback: (data: {
+        detections: Array<{
+          x1: number
+          y1: number
+          x2: number
+          y2: number
+          classId: number
+          className: string
+          confidence: number
+          team: 'red' | 'blue' | 'neutral'
+        }>
+        frameId: number
+        timestamp: number
+        inferenceTime: number
+      }) => void
+    ) => () => void
+    onRadarData: (
+      callback: (data: {
+        robots: Array<{
+          robotId: number
+          team: 'red' | 'blue'
+          hp: number
+          maxHp: number
+          x: number
+          y: number
+          yaw: number
+          isAlive: boolean
+          timestamp: number
+        }>
+        timestamp: number
+        gameStage: number
+        remainingTime: number
+      }) => void
+    ) => () => void
+    onHeartbeat: (
+      callback: (data: {
+        clientId: string
+        timestamp: number
+        version: string
       }) => void
     ) => () => void
     // 本地 Broker API

@@ -5,6 +5,7 @@ import * as path from 'path'
 import * as fs from 'fs'
 import { app } from 'electron'
 import * as net from 'net'
+import { parseIncomingMessage, type ParsedMqttMessage } from './mqtt-protocol'
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const Aedes = require('aedes')
 
@@ -434,61 +435,66 @@ function unsubscribeTopic(topics: string | string[]): { success: boolean; error?
 }
 
 /**
+ * Protobuf 解码器包装函数
+ */
+function protobufDecoder(typeName: string, buffer: Uint8Array): object | null {
+  try {
+    return decodeMessage(typeName, buffer)
+  } catch {
+    return null
+  }
+}
+
+/**
  * 处理收到的消息
+ * 使用 mqtt-protocol 模块进行 Protobuf 解析
  */
 function handleIncomingMessage(topic: string, message: Buffer): void {
   if (!mainWindow || mainWindow.isDestroyed()) return
 
-  // 尝试解析为 Protobuf，如果失败则作为原始数据处理
-  let parsedData: object | null = null
-  let messageType = 'raw'
+  // 使用协议解析模块进行 Protobuf 解析
+  const parsed: ParsedMqttMessage = parseIncomingMessage(topic, message, protobufDecoder)
 
-  // 根据主题推断消息类型
-  if (topic.includes('robot_status')) {
-    try {
-      parsedData = decodeMessage('RobotStatus', message)
-      messageType = 'RobotStatus'
-    } catch {
-      // 解析失败，使用原始数据
-    }
-  } else if (topic.includes('detection')) {
-    try {
-      parsedData = decodeMessage('DetectionList', message)
-      messageType = 'DetectionList'
-    } catch {
-      // 解析失败
-    }
-  } else if (topic.includes('radar')) {
-    try {
-      parsedData = decodeMessage('RadarData', message)
-      messageType = 'RadarData'
-    } catch {
-      // 解析失败
-    }
-  } else if (topic.includes('control')) {
-    try {
-      parsedData = decodeMessage('ControlCommand', message)
-      messageType = 'ControlCommand'
-    } catch {
-      // 解析失败
-    }
-  } else if (topic.includes('heartbeat')) {
-    try {
-      parsedData = decodeMessage('Heartbeat', message)
-      messageType = 'Heartbeat'
-    } catch {
-      // 解析失败
+  // 发送解析后的消息到渲染器
+  mainWindow.webContents.send('mqtt-message', {
+    topic: parsed.topic,
+    messageType: parsed.messageType,
+    data: parsed.data,
+    raw: parsed.raw,
+    timestamp: parsed.timestamp,
+    parseSuccess: parsed.parseSuccess
+  })
+
+  // 如果解析成功，额外发送特定类型的事件 (便于渲染器分别处理)
+  if (parsed.parseSuccess && parsed.data) {
+    switch (parsed.messageType) {
+      case 'game_status':
+        mainWindow.webContents.send('mqtt-game-status', parsed.data)
+        break
+      case 'robot_dynamic_status':
+        mainWindow.webContents.send('mqtt-robot-dynamic', parsed.data)
+        break
+      case 'robot_static_status':
+        mainWindow.webContents.send('mqtt-robot-static', parsed.data)
+        break
+      case 'robot_position':
+        mainWindow.webContents.send('mqtt-robot-position', parsed.data)
+        break
+      case 'global_unit_status':
+        mainWindow.webContents.send('mqtt-global-unit', parsed.data)
+        break
+      case 'event':
+        mainWindow.webContents.send('mqtt-event', parsed.data)
+        break
+      case 'buff':
+        mainWindow.webContents.send('mqtt-buff', parsed.data)
+        break
+      // 可以根据需要添加更多类型
+      default:
+        // 其他消息类型通过通用事件发送
+        break
     }
   }
-
-  // 发送到渲染器
-  mainWindow.webContents.send('mqtt-message', {
-    topic,
-    messageType,
-    data: parsedData || message.toString(),
-    raw: message.toString('base64'),
-    timestamp: Date.now()
-  })
 }
 
 /**

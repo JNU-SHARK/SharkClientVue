@@ -49,7 +49,7 @@ SharkClient 是一个为 RoboMaster 机器人比赛设计的自定义客户端�
 #### 🔍 AI 目标检测
 
 - **服务器端**: Python FastAPI + ONNX Runtime (支持 TensorRT/CUDA/DirectML/CPU)
-- **通信方式**: 
+- **通信方式**:
   - HTTP REST API (兼容模式)
   - **新**: Named Pipe 高性能通信 (延迟 < 1ms)
 - **客户端绘制**: Canvas 高性能渲染

@@ -6,6 +6,7 @@ import Telemetry from './views/Telemetry.vue'
 import Settings from './views/Settings.vue'
 import CanCalculator from './views/CanCalculator.vue'
 import StatusBar from './components/StatusBar.vue'
+import { useDashboardStore } from './store'
 
 type Tab = 'Dashboard' | 'Telemetry' | 'Settings' | 'CanCalculator'
 const tabs: { id: Tab; label: string; icon: string }[] = [
@@ -23,20 +24,8 @@ const components = {
   CanCalculator
 }
 
-const robotStatus = ref({
-  aimAssist: true,
-  gyro: false,
-  deployed: true,
-  noAmmo: false,
-  overcharge: 0,
-  bufferEnergy: 60,
-  actualEnergy: 0,
-  maxBufferEnergy: 60,
-  maxActualEnergy: 150,
-  hasCapacitor: true
-})
-
-const statusBarRef = ref()
+// 使用 Pinia store 管理状态
+const store = useDashboardStore()
 
 const isFullScreen = ref(true)
 let cleanupListener: (() => void) | null = null
@@ -44,34 +33,40 @@ let cleanupListener: (() => void) | null = null
 // 修改: 更新计算属性以包含 Telemetry 页面
 const isFullScreenContentActive = computed(() => ['Dashboard', 'Telemetry'].includes(current.value))
 
-// 提供给子组件的方法
+// 监听 current tab 变化，更新 store 中的 showRemainingTime
+const updateShowRemainingTime = () => {
+  store.showRemainingTime = current.value === 'Dashboard'
+}
+
+// 提供给子组件的方法（保持向后兼容）
 const updateScore = (team: 'red' | 'blue', increment: number) => {
-  statusBarRef.value?.updateScore(team, increment)
+  store.updateScore(team, increment)
 }
 
 const resetScore = () => {
-  statusBarRef.value?.resetScore()
+  store.resetScore()
 }
 
 // 更新机器人状态（供 Dashboard 调用）
-const updateRobotStatus = (updates: Partial<typeof robotStatus.value>) => {
-  Object.assign(robotStatus.value, updates)
+const updateRobotStatus = (updates: Record<string, unknown>) => {
+  store.updateRobotStatusFlags(updates)
 }
 
-// Provide methods to child components
+// Provide methods to child components（保持向后兼容）
 provide('statusBarMethods', {
   updateScore,
   resetScore
 })
 
-// 提供机器人状态和更新方法给子组件
-provide('robotStatus', robotStatus)
+// 提供机器人状态和更新方法给子组件（保持向后兼容，指向 store）
+provide('robotStatus', computed(() => store.robotStatusFlags))
 provide('updateRobotStatus', updateRobotStatus)
 
 onMounted(() => {
   cleanupListener = window.api.onMaximizedStateChanged((state) => {
     isFullScreen.value = state
   })
+  updateShowRemainingTime()
 })
 
 onUnmounted(() => {
@@ -82,16 +77,13 @@ onUnmounted(() => {
 
 function selectTab(t: Tab): void {
   current.value = t
+  updateShowRemainingTime()
 }
 </script>
 
 <template>
   <div id="app-root" :class="{ 'fullscreen-content-active': isFullScreenContentActive }">
-    <StatusBar
-      ref="statusBarRef"
-      :robot-status="robotStatus"
-      :show-remaining-time="current === 'Dashboard'"
-    />
+    <StatusBar />
     <TitleBar v-if="!isFullScreen" />
     <div class="app-content-wrapper">
       <main :class="['content', { 'no-padding': isFullScreenContentActive }]">

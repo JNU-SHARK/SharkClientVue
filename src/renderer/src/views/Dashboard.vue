@@ -16,10 +16,7 @@ import AmmoPurchaseMenu from '../components/AmmoPurchaseMenu.vue'
 import { useDashboardStore } from '../store'
 
 // 导入类型和常量
-import type {
-  PipeServerStatus,
-  PerformancePreset
-} from '../../../components/Dashboard/types'
+import type { PipeServerStatus, PerformancePreset } from '../../../components/Dashboard/types'
 import {
   VIDEO_CONSTRAINTS,
   MAX_MUZZLE_HEAT,
@@ -47,12 +44,12 @@ const {
   selectedCameraId,
   isConnecting,
   wasConnected,
+  videoSize,
   // 检测状态
   detectionEnabled,
   detectionServerStatus,
   detectionStats,
   detections,
-  detectionFrameSize,
   // UDP 状态
   udpStreamStatus,
   udpStats,
@@ -190,8 +187,7 @@ let localStream: MediaStream | null = null
 let rtcPeerConnections: Map<string, RTCPeerConnection> = new Map()
 
 // ==================== 目标检测相关 ====================
-// detections 和 detectionFrameSize 现在从 Pinia store 获取
-const videoSize = ref({ width: 0, height: 0 })
+// detections, detectionFrameSize, videoSize 现在从 Pinia store 获取
 
 // 监听主进程服务器状态变化
 if (window.api?.onPythonServerStatus) {
@@ -1658,12 +1654,7 @@ onDeactivated(() => {
       <canvas ref="udpCanvasEl" class="udp-canvas-hidden" aria-hidden="true"></canvas>
 
       <!-- 目标检测覆盖层 -->
-      <DetectionOverlay
-        :detections="detections"
-        :video-width="detectionFrameSize.width || videoSize.width"
-        :video-height="detectionFrameSize.height || videoSize.height"
-        :enabled="detectionEnabled"
-      />
+      <DetectionOverlay />
 
       <div v-if="videoStatus" class="video-status-overlay">{{ videoStatus }}</div>
 

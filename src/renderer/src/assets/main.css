@@ -131,7 +131,9 @@ select:disabled {
   color: #fff;
   border-radius: 8px;
   font-size: 13px;
-  transition: border-color 0.2s, background-color 0.2s;
+  transition:
+    border-color 0.2s,
+    background-color 0.2s;
 }
 .path-input:focus {
   outline: none;
@@ -238,7 +240,7 @@ body {
   margin-left: 6px;
 }
 
-.detection-toggle-button[aria-pressed="true"] {
+.detection-toggle-button[aria-pressed='true'] {
   background: rgba(255, 255, 255, 0.04);
   border-color: var(--color-accent);
   color: var(--color-accent);

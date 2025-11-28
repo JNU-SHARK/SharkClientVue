@@ -45,6 +45,35 @@ export type PerformancePreset = 'quality' | 'balanced' | 'performance' | 'ultra'
  */
 export type PipeServerStatus = 'stopped' | 'starting' | 'running' | 'error'
 
+/**
+ * 比赛状态类型
+ */
+export type MatchStatus = 'waiting' | 'technical_pause' | 'paused' | 'running'
+
+/**
+ * 比分接口
+ */
+export interface Score {
+  red: number
+  blue: number
+}
+
+/**
+ * 机器人状态接口 (StatusBar 用)
+ */
+export interface RobotStatusFlags {
+  aimAssist: boolean
+  gyro: boolean
+  deployed: boolean
+  noAmmo: boolean
+  overcharge: number
+  bufferEnergy: number
+  actualEnergy: number
+  maxBufferEnergy: number
+  maxActualEnergy: number
+  hasCapacitor: boolean
+}
+
 // ==================== 配置接口定义 ====================
 
 /**

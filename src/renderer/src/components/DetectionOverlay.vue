@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted, reactive } from 'vue'
+import { ref, watch, onMounted, onUnmounted, reactive, computed } from 'vue'
+import { useDashboardStore } from '@renderer/store'
+import { storeToRefs } from 'pinia'
+
+// 获取 store
+const store = useDashboardStore()
+const { detections, detectionEnabled, detectionFrameSize, videoSize } = storeToRefs(store)
 
 export interface Detection {
   bbox: [number, number, number, number] // [x1, y1, x2, y2]
@@ -22,14 +28,14 @@ interface CarTrackData {
   lastSeen: number // 上次检测时间戳
 }
 
-interface Props {
-  detections: Detection[]
-  videoWidth: number
-  videoHeight: number
-  enabled: boolean
-}
+// 计算实际使用的视频宽高
+const effectiveVideoWidth = computed(
+  () => detectionFrameSize.value.width || videoSize.value.width
+)
+const effectiveVideoHeight = computed(
+  () => detectionFrameSize.value.height || videoSize.value.height
+)
 
-const props = defineProps<Props>()
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 
 // 性能优化：使用 RAF 节流，避免过度重绘
@@ -90,11 +96,7 @@ function getSimulatedHealth(carId: string): number {
 }
 
 // 检查装甲板是否在车辆 ROI 内
-function isArmorInCarROI(
-  armor: Detection,
-  car: Detection,
-  expandRatio: number = 0.15
-): boolean {
+function isArmorInCarROI(armor: Detection, car: Detection, expandRatio: number = 0.15): boolean {
   const [cx1, cy1, cx2, cy2] = car.bbox
   const cw = cx2 - cx1
   const ch = cy2 - cy1
@@ -111,10 +113,7 @@ function isArmorInCarROI(
   const armorCenterY = (ay1 + ay2) / 2
 
   return (
-    armorCenterX >= roiX1 &&
-    armorCenterX <= roiX2 &&
-    armorCenterY >= roiY1 &&
-    armorCenterY <= roiY2
+    armorCenterX >= roiX1 && armorCenterX <= roiX2 && armorCenterY >= roiY1 && armorCenterY <= roiY2
   )
 }
 
@@ -539,7 +538,7 @@ function drawCarTrackingHUD(ctx: CanvasRenderingContext2D, carData: CarTrackData
     const barX = centerX - barWidth / 2
 
     // 绘制虚线连接（从中心到血条底部中心）
-    const lineEndX = barX + 32 * dpr / 2 // 连接到编号六边形中心
+    const lineEndX = barX + (32 * dpr) / 2 // 连接到编号六边形中心
     drawDashedLine(ctx, centerX, centerY, lineEndX, barY + barHeight, colors.secondary, dpr)
 
     // 绘制十字中心标点
@@ -573,7 +572,7 @@ function drawDetections() {
     // 清空画布
     ctx.clearRect(0, 0, canvasWidth, canvasHeight)
 
-    if (!props.enabled || props.detections.length === 0) {
+    if (!detectionEnabled.value || detections.value.length === 0) {
       if (needsRedraw) {
         needsRedraw = false
         drawDetections()
@@ -585,11 +584,11 @@ function drawDetections() {
     const displayWidth = canvasWidth / dpr
     const displayHeight = canvasHeight / dpr
 
-    const scaleX = displayWidth / props.videoWidth
-    const scaleY = displayHeight / props.videoHeight
+    const scaleX = displayWidth / effectiveVideoWidth.value
+    const scaleY = displayHeight / effectiveVideoHeight.value
 
     // 处理检测结果，关联车辆和装甲板
-    const carTrackData = processDetections(props.detections)
+    const carTrackData = processDetections(detections.value)
 
     // 缩放车辆跟踪数据到 Canvas 坐标
     const scaledCarData: CarTrackData[] = carTrackData.map((car) => {
@@ -620,7 +619,7 @@ function drawDetections() {
 
 // 监听检测结果变化和窗口大小变化
 watch(
-  () => [props.detections, props.enabled, props.videoWidth, props.videoHeight],
+  () => [detections.value, detectionEnabled.value, effectiveVideoWidth.value, effectiveVideoHeight.value],
   () => {
     updateCanvasSize()
     drawDetections()
@@ -646,7 +645,7 @@ onUnmounted(() => {
     cancelAnimationFrame(rafId)
     rafId = null
   }
-  
+
   window.removeEventListener('resize', updateCanvasSize)
   const canvas = canvasRef.value
   if (canvas) {
