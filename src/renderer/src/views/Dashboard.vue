@@ -2075,6 +2075,12 @@ async function connect(): Promise<void> {
   // 子组件 video-connected 事件回调：更新父级状态
 }
 
+// Helper that wraps connect and closes settings modal
+function handleConnectAndClose(): void {
+  connect()
+  isSettingsVisible.value = false
+}
+
 /**
  * 连接摄像头（直连模式）
  * 直接将 MediaStream 播放到 video 元素，无 WebRTC 本地回环开销
@@ -4016,7 +4022,7 @@ onDeactivated(() => {
               </button>
               <button
                 class="modal-button-primary"
-                @click="connect(); isSettingsVisible = false"
+                @click="handleConnectAndClose"
               >
                 <svg
                   width="16"

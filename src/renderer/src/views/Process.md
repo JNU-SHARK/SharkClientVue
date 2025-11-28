@@ -19,21 +19,9 @@ plaintext
 AI 指令（精准拆分）
 plaintext
 请拆分Dashboard.vue中的“视频源管理模块”到src/components/Dashboard/VideoSourceManager.vue，要求：
-1. 包含的功能：
-   - 摄像头设备枚举（enumerateCameraDevices方法）；
-   - 视频源类型切换（handleSourceTypeChange方法）；
-   - 视频源连接/断开（connectVideoSource/disconnectVideoSource方法）；
-   - 对应的模板（设备选择下拉框、文件上传、UDP端口输入、控制按钮）；
-   - 相关样式（.video-source-manager类下的所有样式）。
-2. 组件内部状态：cameraDevices、selectedVideoSource、isVideoConnected；
-3. 定义emits：video-connected（传递连接状态）；
-4. 导入types.ts中的VideoSource类型，constants.ts中的DEFAULT_UDP_PORT常量；
-5. 输出完整的.vue文件代码（<template>+<script setup>+<style scoped>）。
+
 AI 输出校验
-模板：是否包含所有视频源相关 UI（如摄像头选择下拉框、UDP 端口输入框）；
-逻辑：是否保留enumerateCameraDevices的完整逻辑（如navigator.mediaDevices.enumerateDevices()调用）；
-通信：是否正确定义emits: ['video-connected']，并在连接成功后触发；
-样式：是否保留.video-source-manager的所有样式，且添加scoped。
+
 模块 2：DetectionService.vue（目标检测服务）
 AI 指令
 plaintext
