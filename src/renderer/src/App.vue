@@ -5,13 +5,15 @@ import Dashboard from './views/Dashboard.vue'
 import Telemetry from './views/Telemetry.vue'
 import Settings from './views/Settings.vue'
 import CanCalculator from './views/CanCalculator.vue'
+import MapView3D from './views/MapView3D.vue'
 import StatusBar from './components/StatusBar.vue'
 import { useDashboardStore } from './store'
 
-type Tab = 'Dashboard' | 'Telemetry' | 'Settings' | 'CanCalculator'
+type Tab = 'Dashboard' | 'Telemetry' | 'Settings' | 'CanCalculator' | 'MapView3D'
 const tabs: { id: Tab; label: string; icon: string }[] = [
   { id: 'Dashboard', label: '图传', icon: '🏁' },
   { id: 'Telemetry', label: '遥测', icon: '📡' },
+  { id: 'MapView3D', label: '3D视图', icon: '🗺️' },
   { id: 'CanCalculator', label: 'CAN 计算', icon: '🧮' },
   { id: 'Settings', label: '设置', icon: '⚙️' }
 ]
@@ -20,6 +22,7 @@ const current = ref<Tab>('Dashboard')
 const components = {
   Dashboard,
   Telemetry,
+  MapView3D,
   Settings,
   CanCalculator
 }
@@ -30,8 +33,10 @@ const store = useDashboardStore()
 const isFullScreen = ref(true)
 let cleanupListener: (() => void) | null = null
 
-// 修改: 更新计算属性以包含 Telemetry 页面
-const isFullScreenContentActive = computed(() => ['Dashboard', 'Telemetry'].includes(current.value))
+// 修改: 更新计算属性以包含 Telemetry 和 MapView3D 页面
+const isFullScreenContentActive = computed(() =>
+  ['Dashboard', 'Telemetry', 'MapView3D'].includes(current.value)
+)
 
 // 监听 current tab 变化，更新 store 中的 showRemainingTime
 const updateShowRemainingTime = () => {

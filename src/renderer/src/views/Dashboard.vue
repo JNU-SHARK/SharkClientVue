@@ -12,6 +12,7 @@ import CrosshairSettings, { type CrosshairConfig } from '../components/Crosshair
 import CustomSelect, { type SelectOption } from '../components/CustomSelect.vue'
 import AmmoPurchaseMenu from '../components/AmmoPurchaseMenu.vue'
 import VehicleAttitude from '../components/VehicleAttitude.vue'
+import MqttCommandPanel from '../components/MqttCommandPanel.vue'
 
 // 导入 Pinia Store
 import { useDashboardStore } from '../store'
@@ -23,7 +24,9 @@ import {
   MAX_MUZZLE_HEAT,
   RING_RADIUS,
   HEAT_SIMULATION_INTERVAL,
-  PERFORMANCE_PRESETS
+  PERFORMANCE_PRESETS,
+  H264_DECODER_CONFIG,
+  H265_DECODER_CONFIG
 } from '../../../components/Dashboard/constants'
 
 // ==================== Pinia Store ====================
@@ -49,7 +52,6 @@ const {
   // 检测状态
   detectionEnabled,
   detectionServerStatus,
-  detectionStats,
   detections,
   // UDP 状态
   udpStreamStatus,
@@ -82,12 +84,11 @@ const {
 
 // 计算属性直接从 store 获取
 // 注意: 直接解构 computed 会失去响应性，需要通过包装保持响应式
-const {
+  const {
   selectedTeam,
   cameraStatusClass,
   detectionStatusText,
   detectionStatusClass,
-  latencyClass,
   commConnected
 } = store
 
@@ -544,17 +545,7 @@ let videoDecoderConfigured = false
 let pendingVideoChunks: EncodedVideoChunk[] = []
 let currentDecoderCodec: string = ''
 
-// H.264 解码器配置
-const H264_DECODER_CONFIG: VideoDecoderConfig = {
-  codec: 'avc1.42001f', // H.264 Baseline Profile Level 3.1
-  hardwareAcceleration: 'prefer-hardware'
-}
-
-// H.265/HEVC 解码器配置
-const H265_DECODER_CONFIG: VideoDecoderConfig = {
-  codec: 'hev1.1.6.L93.B0', // H.265 Main Profile Level 3.1
-  hardwareAcceleration: 'prefer-hardware'
-}
+// 使用从 constants 导入的 H.264/H.265 解码器配置
 
 // 编码类型选项
 const codecOptions = [
@@ -575,6 +566,10 @@ function processReceivedFrame(
   // 根据编码类型分发到对应解码器
   const codecType =
     udpConfig.value.codec === 'auto' ? frameInfo.type || 'jpeg' : udpConfig.value.codec
+
+  console.log(
+    `[UDP] 处理帧: 类型=${codecType}, 大小=${data.byteLength}, 关键帧=${frameInfo.isKeyframe}`
+  )
 
   if (codecType === 'h264') {
     decodeH264Frame(data, frameInfo.isKeyframe)
@@ -766,12 +761,13 @@ async function connectMqtt(): Promise<void> {
 
     console.log('[MQTT] 正在连接:', brokerUrl)
 
+    // 将 Reactive Proxy 对象转换为纯对象（避免序列化错误）
     const result = await window.api.mqtt.connect({
       brokerUrl,
       clientId: mqttConfig.value.clientId || undefined,
       username: mqttConfig.value.username || undefined,
       password: mqttConfig.value.password || undefined,
-      topics: mqttConfig.value.topics
+      topics: mqttConfig.value.topics ? [...mqttConfig.value.topics] : undefined
     })
 
     if (result.success) {
@@ -821,22 +817,6 @@ async function initVideoDecoder(codecType: string): Promise<void> {
   }
 
   try {
-    let config: VideoDecoderConfig
-
-    if (codecType === 'h265') {
-      config = H265_DECODER_CONFIG
-    } else {
-      // 默认 H.264（包括 auto 模式）
-      config = H264_DECODER_CONFIG
-    }
-
-    // 检查解码器支持
-    const support = await VideoDecoder.isConfigSupported(config)
-    if (!support.supported) {
-      console.warn(`[WebCodecs] ${codecType} 解码器不支持:`, config.codec)
-      return
-    }
-
     // 创建解码器
     videoDecoder = new VideoDecoder({
       output: (frame: VideoFrame) => {
@@ -849,7 +829,23 @@ async function initVideoDecoder(codecType: string): Promise<void> {
     })
 
     currentDecoderCodec = codecType
-    console.log(`[WebCodecs] ${codecType} 解码器已创建，等待关键帧配置...`)
+
+    // H.264 立即配置，H.265 等待关键帧配置（需要 description）
+    if (codecType === 'h264') {
+      const support = await VideoDecoder.isConfigSupported(H264_DECODER_CONFIG)
+      if (!support.supported) {
+        console.warn('[WebCodecs] H.264 解码器不支持:', H264_DECODER_CONFIG.codec)
+        return
+      }
+
+      videoDecoder.configure(H264_DECODER_CONFIG)
+      videoDecoderConfigured = true
+      console.log('[WebCodecs] H.264 解码器已配置')
+    } else if (codecType === 'h265') {
+      // H.265 需要从关键帧中提取 description，暂不配置
+      videoDecoderConfigured = false
+      console.log('[WebCodecs] H.265 解码器已创建，等待关键帧提取 description...')
+    }
   } catch (error) {
     console.error('[WebCodecs] 创建解码器失败:', error)
   }
@@ -958,18 +954,29 @@ function decodeH265Frame(data: ArrayBuffer, isKeyframe: boolean): void {
     return
   }
 
+  // 检查解码器状态
+  if (videoDecoder.state === 'closed') {
+    console.error('[WebCodecs] H.265 解码器已关闭，无法解码')
+    // 尝试重新创建解码器
+    videoDecoderConfigured = false
+    initVideoDecoder('h265')
+    return
+  }
+
   try {
-    // 首个关键帧时配置解码器
+    // 首个关键帧时配置解码器（Annex B 格式不需要 description）
     if (!videoDecoderConfigured && isKeyframe) {
+      // 对于 Annex B 格式的 H.265，不提供 description
+      // 解码器会从关键帧中自动提取 VPS/SPS/PPS
+      console.log('[WebCodecs] H.265 配置 (Annex B 格式):', {
+        codec: H265_DECODER_CONFIG.codec,
+        keyframeSize: data.byteLength,
+        decoderState: videoDecoder.state
+      })
+
       videoDecoder.configure(H265_DECODER_CONFIG)
       videoDecoderConfigured = true
-      console.log('[WebCodecs] H.265 解码器已配置')
-
-      // 处理等待中的帧
-      for (const chunk of pendingVideoChunks) {
-        videoDecoder.decode(chunk)
-      }
-      pendingVideoChunks = []
+      console.log('[WebCodecs] H.265 解码器已配置，准备解码关键帧')
     }
 
     // 创建编码视频块
@@ -982,12 +989,33 @@ function decodeH265Frame(data: ArrayBuffer, isKeyframe: boolean): void {
     if (videoDecoderConfigured) {
       videoDecoder.decode(chunk)
     } else {
-      if (pendingVideoChunks.length < 30) {
-        pendingVideoChunks.push(chunk)
+      // 等待关键帧配置解码器
+      if (isKeyframe) {
+        // 如果是关键帧但解码器未配置，说明配置失败了，跳过
+        console.warn('[WebCodecs] H.265 收到关键帧但解码器未配置，跳过')
+      } else {
+        // 非关键帧，缓存等待
+        if (pendingVideoChunks.length < 100) {
+          pendingVideoChunks.push(chunk)
+          if (pendingVideoChunks.length === 1 || pendingVideoChunks.length % 20 === 0) {
+            console.log(`[WebCodecs] H.265 等待关键帧，已缓存 ${pendingVideoChunks.length} 帧`)
+          }
+        } else {
+          console.warn('[WebCodecs] H.265 缓存队列已满，丢弃帧')
+        }
       }
     }
   } catch (error) {
     console.error('[WebCodecs] H.265 帧解码失败:', error)
+    // 解码失败时重置状态，等待下一个关键帧
+    if (
+      error instanceof Error &&
+      (error.message.includes('key frame is required') || error.message.includes('hvcC'))
+    ) {
+      videoDecoderConfigured = false
+      pendingVideoChunks = []
+      console.log('[WebCodecs] H.265 解码器已重置，等待关键帧')
+    }
   }
 }
 
@@ -2038,7 +2066,7 @@ onDeactivated(() => {
                     <line x1="12" y1="16" x2="12" y2="12"></line>
                     <line x1="12" y1="8" x2="12.01" y2="8"></line>
                   </svg>
-                  UDP 图传接收 MJPEG 格式的视频帧，需要在发送端配置相同的端口
+                  UDP 图传接收 H.265 格式的视频帧，需要在发送端配置相同的端口
                 </div>
               </div>
 
@@ -2059,6 +2087,31 @@ onDeactivated(() => {
                   </svg>
                   MQTT 通信
                 </h4>
+
+                <div class="form-item">
+                  <label for="mqtt-broker">Broker 地址</label>
+                  <div class="input-with-button">
+                    <input
+                      id="mqtt-broker"
+                      v-model="mqttConfig.brokerUrl"
+                      type="text"
+                      placeholder="mqtt://127.0.0.1:1883"
+                    />
+                    <button
+                      v-if="mqttStatus === 'disconnected' || mqttStatus === 'error'"
+                      class="inline-action-btn"
+                      @click="connectMqtt"
+                    >
+                      连接
+                    </button>
+                    <button v-else class="inline-action-btn disconnect" @click="disconnectMqtt">
+                      断开
+                    </button>
+                  </div>
+                  <span class="input-hint"
+                    >格式: mqtt://host:port 或 ws://host:port (WebSocket)</span
+                  >
+                </div>
 
                 <div class="form-item">
                   <label for="mqtt-port">MQTT 端口</label>
@@ -2152,6 +2205,9 @@ onDeactivated(() => {
                   </svg>
                   MQTT 使用 Protobuf 编码消息，用于机器人状态、比赛信息等实时通信
                 </div>
+
+                <!-- MQTT 指令发送面板 -->
+                <MqttCommandPanel :connected="mqttStatus === 'connected'" />
               </div>
             </div>
 
@@ -3388,6 +3444,59 @@ onDeactivated(() => {
   outline: none;
   border-color: rgba(59, 130, 246, 0.5);
   background: rgba(0, 0, 0, 0.35);
+}
+
+/* MQTT 地址输入框和按钮组合 */
+.input-with-button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.input-with-button input {
+  flex: 1;
+}
+
+.inline-action-btn {
+  padding: 10px 20px;
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+  border: none;
+  color: #fff;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.3);
+}
+
+.inline-action-btn:hover {
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
+  transform: translateY(-1px);
+}
+
+.inline-action-btn:active {
+  transform: translateY(0);
+}
+
+.inline-action-btn.disconnect {
+  background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.3);
+}
+
+.inline-action-btn.disconnect:hover {
+  background: linear-gradient(135deg, #b91c1c 0%, #991b1b 100%);
+  box-shadow: 0 4px 12px rgba(220, 38, 38, 0.4);
+}
+
+.input-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.4);
+  font-style: italic;
 }
 
 .checkbox-item {

@@ -74,6 +74,21 @@ export interface RobotAPI {
   setBoundaryCorners: (corners: { x: number; y: number }[]) => void
   // --- 结束 ---
 
+  // --- 新增: 通用设置 API ---
+  getSetting: (key: string) => Promise<unknown>
+  saveSetting: (key: string, value: unknown) => Promise<boolean>
+  // --- 结束 ---
+
+  // --- 新增: 获取3D模型文件路径 ---
+  getModelPath: (relativePath: string) => Promise<string | null>
+  readModelFile: (relativePath: string) => Promise<ArrayBuffer | null>
+  // --- 结束 ---
+
+  // --- 新增: 预加载的3D模型 API ---
+  getPreloadedModel: () => Promise<{ gltfData: ArrayBuffer | null; binData: ArrayBuffer | null } | null>
+  isModelPreloaded: () => Promise<boolean>
+  // --- 结束 ---
+
   // --- 准星配置持久化 API ---
   getCrosshairPresets: () => Promise<Array<{ name: string; config: Record<string, unknown> }>>
   saveCrosshairPreset: (preset: { name: string; config: Record<string, unknown> }) => void

@@ -25,8 +25,49 @@ let brokerStatus: BrokerStatus = 'stopped'
 type MqttStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
 let connectionStatus: MqttStatus = 'disconnected'
 
-// 消息类型映射
+// 消息类型映射 (key: 消息名称, value: protobuf.Type)
 const messageTypes: Map<string, protobuf.Type> = new Map()
+
+// 上行消息类型列表 (客户端 -> 服务器, package: rm_client_up)
+const CLIENT_UP_MESSAGES = [
+  'RemoteControl',
+  'MapClickInfoNotify',
+  'AssemblyCommand',
+  'RobotPerformanceSelectionCommand',
+  'HeroDeployModeEventCommand',
+  'RuneActivateCommand',
+  'DartCommand',
+  'GuardCtrlCommand',
+  'AirSupportCommand'
+] as const
+
+// 下行消息类型列表 (服务器 -> 客户端, package: rm_client_down)
+const CLIENT_DOWN_MESSAGES = [
+  'GameStatus',
+  'GlobalUnitStatus',
+  'GlobalLogisticsStatus',
+  'GlobalSpecialMechanism',
+  'Event',
+  'RobotInjuryStat',
+  'RobotRespawnStatus',
+  'RobotStaticStatus',
+  'RobotDynamicStatus',
+  'RobotModuleStatus',
+  'RobotPosition',
+  'Buff',
+  'PenaltyInfo',
+  'RobotPathPlanInfo',
+  'RaderInfoToClient',
+  'CustomByteBlock',
+  'TechCoreMotionStateSync',
+  'RobotPerformanceSelectionSync',
+  'DeployModeStatusSync',
+  'RuneStatusSync',
+  'SentinelStatusSync',
+  'DartSelectTargetStatusSync',
+  'GuardCtrlResult',
+  'AirSupportStatusSync'
+] as const
 
 /**
  * 获取 proto 文件路径
@@ -65,27 +106,64 @@ async function loadProtoDefinitions(): Promise<void> {
 
     protoRoot = await protobuf.load(protoPath)
 
-    // 缓存消息类型
-    const types = [
-      'RobotStatus',
-      'Detection',
-      'DetectionList',
-      'RadarData',
-      'ControlCommand',
-      'Heartbeat',
-      'MessageWrapper'
-    ]
-
-    for (const typeName of types) {
-      const type = protoRoot.lookupType(`sharkclient.${typeName}`)
-      messageTypes.set(typeName, type)
+    // 加载上行消息类型
+    for (const typeName of CLIENT_UP_MESSAGES) {
+      try {
+        const type = protoRoot.lookupType(typeName)
+        messageTypes.set(typeName, type)
+        console.log(`[MQTT] 已加载上行消息: ${typeName}`)
+      } catch {
+        console.warn(`[MQTT] 未找到上行消息类型: ${typeName}`)
+      }
     }
 
-    console.log('[MQTT] Proto 定义加载完成')
+    // 加载下行消息类型
+    for (const typeName of CLIENT_DOWN_MESSAGES) {
+      try {
+        const type = protoRoot.lookupType(typeName)
+        messageTypes.set(typeName, type)
+        console.log(`[MQTT] 已加载下行消息: ${typeName}`)
+      } catch {
+        console.warn(`[MQTT] 未找到下行消息类型: ${typeName}`)
+      }
+    }
+
+    console.log(`[MQTT] Proto 定义加载完成，共 ${messageTypes.size} 个消息类型`)
   } catch (error) {
     console.error('[MQTT] 加载 Proto 定义失败:', error)
     throw error
   }
+}
+
+/**
+ * 将 camelCase 转换为 snake_case
+ */
+function camelToSnake(str: string): string {
+  return str.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)
+}
+
+/**
+ * 递归将对象的 camelCase 键转换为 snake_case
+ */
+function convertKeysToSnakeCase(obj: unknown): unknown {
+  if (obj === null || obj === undefined) {
+    return obj
+  }
+
+  if (Array.isArray(obj)) {
+    return obj.map((item) => convertKeysToSnakeCase(item))
+  }
+
+  if (typeof obj === 'object') {
+    const result: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(obj as Record<string, unknown>)) {
+      const snakeKey = camelToSnake(key)
+      result[snakeKey] = convertKeysToSnakeCase(value)
+    }
+    return result
+  }
+
+  return obj
 }
 
 /**
@@ -97,12 +175,15 @@ function encodeMessage(typeName: string, data: object): Uint8Array {
     throw new Error(`未知的消息类型: ${typeName}`)
   }
 
-  const errMsg = type.verify(data)
+  // 将 camelCase 字段名转换为 proto 文件中定义的 snake_case
+  const snakeCaseData = convertKeysToSnakeCase(data) as object
+
+  const errMsg = type.verify(snakeCaseData)
   if (errMsg) {
     throw new Error(`消息验证失败: ${errMsg}`)
   }
 
-  const message = type.create(data)
+  const message = type.create(snakeCaseData)
   return type.encode(message).finish()
 }
 
@@ -440,7 +521,8 @@ function unsubscribeTopic(topics: string | string[]): { success: boolean; error?
 function protobufDecoder(typeName: string, buffer: Uint8Array): object | null {
   try {
     return decodeMessage(typeName, buffer)
-  } catch {
+  } catch (error) {
+    console.error(`[protobufDecoder] 解码失败 (${typeName}):`, error)
     return null
   }
 }
@@ -467,32 +549,37 @@ function handleIncomingMessage(topic: string, message: Buffer): void {
 
   // 如果解析成功，额外发送特定类型的事件 (便于渲染器分别处理)
   if (parsed.parseSuccess && parsed.data) {
-    switch (parsed.messageType) {
-      case 'game_status':
-        mainWindow.webContents.send('mqtt-game-status', parsed.data)
-        break
-      case 'robot_dynamic_status':
-        mainWindow.webContents.send('mqtt-robot-dynamic', parsed.data)
-        break
-      case 'robot_static_status':
-        mainWindow.webContents.send('mqtt-robot-static', parsed.data)
-        break
-      case 'robot_position':
-        mainWindow.webContents.send('mqtt-robot-position', parsed.data)
-        break
-      case 'global_unit_status':
-        mainWindow.webContents.send('mqtt-global-unit', parsed.data)
-        break
-      case 'event':
-        mainWindow.webContents.send('mqtt-event', parsed.data)
-        break
-      case 'buff':
-        mainWindow.webContents.send('mqtt-buff', parsed.data)
-        break
-      // 可以根据需要添加更多类型
-      default:
-        // 其他消息类型通过通用事件发送
-        break
+    // 根据消息类型发送对应的 IPC 事件
+    const eventMap: Record<string, string> = {
+      game_status: 'mqtt-game-status',
+      global_unit_status: 'mqtt-global-unit',
+      global_logistics_status: 'mqtt-global-logistics',
+      global_special_mechanism: 'mqtt-global-mechanism',
+      event: 'mqtt-event',
+      robot_injury_stat: 'mqtt-robot-injury',
+      robot_respawn_status: 'mqtt-robot-respawn',
+      robot_static_status: 'mqtt-robot-static',
+      robot_dynamic_status: 'mqtt-robot-dynamic',
+      robot_module_status: 'mqtt-robot-module',
+      robot_position: 'mqtt-robot-position',
+      buff: 'mqtt-buff',
+      penalty_info: 'mqtt-penalty',
+      robot_path_plan_info: 'mqtt-path-plan',
+      rader_info_to_client: 'mqtt-radar',
+      custom_byte_block: 'mqtt-custom-data',
+      tech_core_motion_state_sync: 'mqtt-tech-core',
+      robot_performance_selection_sync: 'mqtt-performance-sync',
+      deploy_mode_status_sync: 'mqtt-deploy-sync',
+      rune_status_sync: 'mqtt-rune-sync',
+      sentinel_status_sync: 'mqtt-sentinel-sync',
+      dart_select_target_status_sync: 'mqtt-dart-sync',
+      guard_ctrl_result: 'mqtt-guard-result',
+      air_support_status_sync: 'mqtt-air-support-sync'
+    }
+
+    const eventName = eventMap[parsed.messageType]
+    if (eventName) {
+      mainWindow.webContents.send(eventName, parsed.data)
     }
   }
 }

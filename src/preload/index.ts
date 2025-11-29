@@ -46,6 +46,21 @@ const api: RobotAPI = {
     ipcRenderer.send('set-boundary-corners', corners),
   // --- 结束 ---
 
+  // --- 新增: 通用设置 API ---
+  getSetting: (key: string) => ipcRenderer.invoke('get-setting', key),
+  saveSetting: (key: string, value: unknown) => ipcRenderer.invoke('save-setting', key, value),
+  // --- 结束 ---
+
+  // --- 新增: 获取3D模型文件路径 ---
+  getModelPath: (relativePath: string) => ipcRenderer.invoke('get-model-path', relativePath),
+  readModelFile: (relativePath: string) => ipcRenderer.invoke('read-model-file', relativePath),
+  // --- 结束 ---
+
+  // --- 新增: 预加载的3D模型 API ---
+  getPreloadedModel: () => ipcRenderer.invoke('get-preloaded-model'),
+  isModelPreloaded: () => ipcRenderer.invoke('is-model-preloaded'),
+  // --- 结束 ---
+
   // --- 准星配置持久化 API ---
   getCrosshairPresets: () => ipcRenderer.invoke('get-crosshair-presets'),
   saveCrosshairPreset: (preset: { name: string; config: Record<string, unknown> }) =>

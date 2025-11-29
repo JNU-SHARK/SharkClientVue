@@ -15,30 +15,43 @@ interface UdpConfig {
 }
 
 /**
- * 帧头协议格式（12字节）:
- * - [0-3]   uint32 LE: payload 长度
- * - [4-7]   uint32 LE: 时间戳 (ms)
- * - [8]     uint8:     帧类型 (0=MJPEG, 1=H.264, 2=H.265)
- * - [9]     uint8:     帧标志 (bit0=关键帧)
- * - [10-11] uint16 LE: 保留/序列号
+ * UDP 分片协议格式（8字节帧头）:
+ * - [0-1]   uint16 BE: 帧编号（递增）
+ * - [2-3]   uint16 BE: 当前帧内分片序号（从0开始）
+ * - [4-7]   uint32 BE: 当前帧总字节数
+ *
+ * 每个 UDP 包结构: [8字节帧头] + [实际码流数据]
  */
-const FRAME_HEADER_SIZE = 12
+const FRAME_HEADER_SIZE = 8
 
-// 帧类型常量
-const FRAME_TYPE = {
-  MJPEG: 0,
-  H264: 1,
-  H265: 2
-} as const
+// 调试模式开关（设为 false 关闭所有 UDP Bridge 日志）
+const DEBUG_MODE = false
 
-// H.264 NAL 单元类型
-const NAL_TYPE = {
+// H.264 NAL 单元类型（用于帧类型检测）
+const NAL_TYPE_H264 = {
   NON_IDR: 1,
   IDR: 5,
   SEI: 6,
   SPS: 7,
   PPS: 8
 } as const
+
+// H.265/HEVC NAL 单元类型
+const NAL_TYPE_H265 = {
+  TRAIL_N: 0,
+  TRAIL_R: 1,
+  IDR_W_RADL: 19,
+  IDR_N_LP: 20,
+  CRA_NUT: 21,
+  VPS: 32,
+  SPS: 33,
+  PPS: 34,
+  AUD: 35
+} as const
+
+// H.264/H.265 起始码
+const H264_START_CODE_3 = Buffer.from([0x00, 0x00, 0x01])
+const H264_START_CODE_4 = Buffer.from([0x00, 0x00, 0x00, 0x01])
 
 // 帧信息接口
 export interface FrameInfo {
@@ -59,8 +72,17 @@ interface UdpStats {
 }
 
 // ==================== 状态变量 ====================
-let frameBuffer: Buffer | null = null
-let expectedFrameSize = 0
+// 帧重组缓冲区
+interface FrameAssembly {
+  frameNumber: number // 当前帧编号
+  totalSize: number // 帧总字节数
+  receivedFragments: Map<number, Buffer> // 分片序号 -> 分片数据
+  fragmentCount: number // 已接收分片数
+  lastUpdateTime: number // 最后更新时间
+}
+
+let currentFrame: FrameAssembly | null = null
+let lastFrameNumber = -1
 let currentCodec: UdpCodecType = 'auto'
 let stats: UdpStats = {
   receivedFrames: 0,
@@ -70,16 +92,10 @@ let stats: UdpStats = {
   errors: 0
 }
 
-// 帧标识符（用于裸流检测）
-const JPEG_SOI = Buffer.from([0xff, 0xd8])
-const JPEG_EOI = Buffer.from([0xff, 0xd9])
-const H264_START_CODE_3 = Buffer.from([0x00, 0x00, 0x01])
-const H264_START_CODE_4 = Buffer.from([0x00, 0x00, 0x00, 0x01])
-
 // ==================== IPC 初始化 ====================
 export function initUdpBridge(window: BrowserWindow): void {
   mainWindow = window
-  console.log('[UDP Bridge] 初始化 UDP 桥接模块')
+  if (DEBUG_MODE) console.log('[UDP Bridge] 初始化 UDP 桥接模块')
 
   ipcMain.handle(
     'udp-stream-start',
@@ -124,9 +140,9 @@ function startUdpServer(config: UdpConfig): { success: boolean; error?: string }
   }
 
   try {
-    console.log('[UDP Bridge] 启动 UDP 服务器:', config)
+    if (DEBUG_MODE) console.log('[UDP Bridge] 启动 UDP 服务器:', config)
     currentCodec = config.codec || 'auto'
-    console.log('[UDP Bridge] 编码模式:', currentCodec)
+    if (DEBUG_MODE) console.log('[UDP Bridge] 编码模式:', currentCodec)
 
     udpServer = dgram.createSocket({
       type: 'udp4',
@@ -141,7 +157,8 @@ function startUdpServer(config: UdpConfig): { success: boolean; error?: string }
           console.warn('[UDP Bridge] 设置缓冲区大小失败:', e)
         }
         const address = udpServer.address()
-        console.log(`[UDP Bridge] UDP 服务器监听: ${address.address}:${address.port}`)
+        if (DEBUG_MODE)
+          console.log(`[UDP Bridge] UDP 服务器监听: ${address.address}:${address.port}`)
       }
     })
 
@@ -161,7 +178,7 @@ function startUdpServer(config: UdpConfig): { success: boolean; error?: string }
       // 尝试重启
       setTimeout(() => {
         if (udpServer) {
-          console.log('[UDP Bridge] 尝试重启 UDP 服务器...')
+          if (DEBUG_MODE) console.log('[UDP Bridge] 尝试重启 UDP 服务器...')
           stopUdpServer()
           startUdpServer(config)
         }
@@ -180,7 +197,7 @@ function startUdpServer(config: UdpConfig): { success: boolean; error?: string }
 
 function stopUdpServer(): void {
   if (udpServer) {
-    console.log('[UDP Bridge] 停止 UDP 服务器')
+    if (DEBUG_MODE) console.log('[UDP Bridge] 停止 UDP 服务器')
     try {
       udpServer.close()
     } catch (e) {
@@ -188,111 +205,161 @@ function stopUdpServer(): void {
     }
     udpServer = null
   }
-  frameBuffer = null
-  expectedFrameSize = 0
+  // 清理帧重组状态
+  currentFrame = null
+  lastFrameNumber = -1
 }
 
 // ==================== 帧处理 ====================
+/**
+ * 处理 UDP 数据包（新协议：8字节帧头）
+ */
 function handleUdpMessage(msg: Buffer): void {
   if (!mainWindow || mainWindow.isDestroyed()) return
 
   stats.totalBytes += msg.length
 
-  // 尝试解析帧头协议
-  if (msg.length >= FRAME_HEADER_SIZE) {
-    const frameInfo = parseFrameHeader(msg)
-    if (frameInfo) {
-      // 带帧头的数据包
-      const payload = msg.subarray(FRAME_HEADER_SIZE)
-      if (payload.length === frameInfo.payloadLength) {
-        sendFrameToRenderer(payload, frameInfo)
-        return
-      }
-      // 长度不匹配，可能是分片，暂存
-      console.warn(
-        '[UDP Bridge] 帧长度不匹配，期望:',
-        frameInfo.payloadLength,
-        '实际:',
-        payload.length
-      )
-    }
-  }
-
-  // 无帧头或帧头解析失败，尝试检测裸流格式
-  const detectedType = detectFrameType(msg)
-
-  if (currentCodec === 'auto' || currentCodec === detectedType.type) {
-    if (detectedType.type === 'jpeg') {
-      handleMjpegData(msg)
-    } else if (detectedType.type === 'h264' || detectedType.type === 'h265') {
-      handleH264Data(msg, detectedType)
-    } else {
-      handleRawData(msg)
-    }
+  // 检查最小包大小（至少包含帧头）
+  if (msg.length < FRAME_HEADER_SIZE) {
+    console.warn('[UDP Bridge] 数据包太小，丢弃:', msg.length, 'bytes')
+    stats.droppedFrames++
     return
   }
 
-  // 强制按指定编码处理
-  if (currentCodec === 'mjpeg') {
-    handleMjpegData(msg)
-  } else if (currentCodec === 'h264' || currentCodec === 'h265') {
-    handleH264Data(msg, { type: currentCodec, isKeyframe: false, timestamp: Date.now() })
+  try {
+    // 解析 8 字节帧头（Big Endian）
+    const frameNumber = msg.readUInt16BE(0) // 帧编号
+    const fragmentIndex = msg.readUInt16BE(2) // 分片序号
+    const totalFrameSize = msg.readUInt32BE(4) // 帧总字节数
+
+    // 提取码流数据（去掉帧头）
+    const fragmentData = msg.subarray(FRAME_HEADER_SIZE)
+
+    // 单分片完整帧优化：如果分片序号为0且分片大小等于帧总大小，直接发送
+    if (fragmentIndex === 0 && fragmentData.length === totalFrameSize) {
+      const frameInfo = detectFrameType(fragmentData)
+      sendFrameToRenderer(fragmentData, frameInfo)
+
+      // 更新帧编号（避免重复接收）
+      lastFrameNumber = frameNumber
+      return
+    }
+
+    // 检测新帧（多分片情况）
+    if (frameNumber !== lastFrameNumber) {
+      // 如果有未完成的旧帧，先丢弃
+      if (currentFrame && currentFrame.frameNumber !== frameNumber) {
+        if (DEBUG_MODE)
+          console.warn(
+            `[UDP Bridge] 丢弃未完成帧 ${currentFrame.frameNumber} (收到 ${currentFrame.fragmentCount} 个分片)`
+          )
+        stats.droppedFrames++
+      }
+
+      // 初始化新帧
+      currentFrame = {
+        frameNumber,
+        totalSize: totalFrameSize,
+        receivedFragments: new Map(),
+        fragmentCount: 0,
+        lastUpdateTime: Date.now()
+      }
+      lastFrameNumber = frameNumber
+
+      if (DEBUG_MODE)
+        console.log(`[UDP Bridge] 开始多分片帧 ${frameNumber}, 总大小: ${totalFrameSize}`)
+    }
+
+    // 验证帧总大小一致性
+    if (currentFrame && currentFrame.totalSize !== totalFrameSize) {
+      console.error(
+        `[UDP Bridge] 帧大小不一致! 帧=${frameNumber}, 期望=${currentFrame.totalSize}, 实际=${totalFrameSize}`
+      )
+      stats.errors++
+      return
+    }
+
+    // 存储分片数据（避免重复分片）
+    if (currentFrame && !currentFrame.receivedFragments.has(fragmentIndex)) {
+      currentFrame.receivedFragments.set(fragmentIndex, fragmentData)
+      currentFrame.fragmentCount++
+      currentFrame.lastUpdateTime = Date.now()
+
+      // 计算当前已接收字节数
+      let receivedBytes = 0
+      currentFrame.receivedFragments.forEach((frag) => {
+        receivedBytes += frag.length
+      })
+
+      // 每10个分片打印一次进度（调试模式）
+      if (
+        DEBUG_MODE &&
+        (currentFrame.fragmentCount % 10 === 0 || receivedBytes >= totalFrameSize)
+      ) {
+        console.log(
+          `[UDP Bridge] 帧 ${frameNumber} 进度: ${receivedBytes}/${totalFrameSize} (${currentFrame.fragmentCount} 分片)`
+        )
+      }
+
+      // 检查是否接收完整帧
+      if (receivedBytes >= totalFrameSize) {
+        assembleAndSendFrame()
+      }
+    }
+  } catch (error) {
+    console.error('[UDP Bridge] 解析数据包失败:', error)
+    stats.errors++
   }
 }
 
 /**
- * 解析帧头协议
+ * 组装完整帧并发送到渲染器
  */
-function parseFrameHeader(data: Buffer): (FrameInfo & { payloadLength: number }) | null {
-  if (data.length < FRAME_HEADER_SIZE) return null
+function assembleAndSendFrame(): void {
+  if (!currentFrame) return
 
-  const payloadLength = data.readUInt32LE(0)
-  const timestamp = data.readUInt32LE(4)
-  const frameType = data.readUInt8(8)
-  const flags = data.readUInt8(9)
-  const sequence = data.readUInt16LE(10)
+  try {
+    // 按分片序号排序并组装
+    const sortedFragments = Array.from(currentFrame.receivedFragments.entries())
+      .sort((a, b) => a[0] - b[0]) // 按分片序号排序
+      .map((entry) => entry[1]) // 提取 Buffer
 
-  // 校验帧长度合理性
-  if (payloadLength <= 0 || payloadLength > 10 * 1024 * 1024) {
-    return null
-  }
+    const completeFrame = Buffer.concat(sortedFragments)
 
-  // 校验帧类型
-  if (frameType > 2) {
-    return null
-  }
+    if (DEBUG_MODE)
+      console.log(
+        `[UDP Bridge] 组装完成帧 ${currentFrame.frameNumber}, 大小: ${completeFrame.length}/${currentFrame.totalSize}`
+      )
 
-  const isKeyframe = (flags & 0x01) !== 0
-  let type: FrameInfo['type'] = 'unknown'
+    // 验证大小
+    if (completeFrame.length !== currentFrame.totalSize) {
+      if (DEBUG_MODE)
+        console.warn(
+          `[UDP Bridge] 帧大小不匹配! 组装=${completeFrame.length}, 期望=${currentFrame.totalSize}`
+        )
+    }
 
-  switch (frameType) {
-    case FRAME_TYPE.MJPEG:
-      type = 'jpeg'
-      break
-    case FRAME_TYPE.H264:
-      type = 'h264'
-      break
-    case FRAME_TYPE.H265:
-      type = 'h265'
-      break
-  }
+    // 检测帧类型并发送
+    const frameInfo = detectFrameType(completeFrame)
+    sendFrameToRenderer(completeFrame, frameInfo)
 
-  return {
-    type,
-    isKeyframe,
-    timestamp,
-    sequence,
-    payloadLength
+    // 清理当前帧
+    currentFrame = null
+  } catch (error) {
+    console.error('[UDP Bridge] 组装帧失败:', error)
+    stats.errors++
+    stats.droppedFrames++
+    currentFrame = null
   }
 }
 
 /**
- * 检测裸流帧类型（无帧头时使用）
+ * 检测帧类型（用于自动识别编码格式）
  */
 function detectFrameType(data: Buffer): FrameInfo {
   const timestamp = Date.now()
 
-  // 检测 JPEG
+  // 检测 JPEG (0xFFD8 开头)
   if (data.length >= 2 && data[0] === 0xff && data[1] === 0xd8) {
     return { type: 'jpeg', isKeyframe: true, timestamp }
   }
@@ -308,127 +375,60 @@ function detectFrameType(data: Buffer): FrameInfo {
 
   if (nalStartIndex > 0 && data.length > nalStartIndex) {
     const nalHeader = data[nalStartIndex]
-    const nalType = nalHeader & 0x1f
 
-    const isKeyframe =
-      nalType === NAL_TYPE.IDR || nalType === NAL_TYPE.SPS || nalType === NAL_TYPE.PPS
+    // H.265 使用高6位作为NAL类型 (forbidden_zero_bit[1] + nal_unit_type[6] + ...)
+    const nalTypeH265 = (nalHeader >> 1) & 0x3f
+
+    // H.264 使用低5位作为NAL类型 (forbidden_zero_bit[1] + nal_ref_idc[2] + nal_unit_type[5])
+    const nalTypeH264 = nalHeader & 0x1f
+
+    // 先尝试检测 H.265
+    if (
+      nalTypeH265 === NAL_TYPE_H265.VPS ||
+      nalTypeH265 === NAL_TYPE_H265.SPS ||
+      nalTypeH265 === NAL_TYPE_H265.PPS ||
+      nalTypeH265 === NAL_TYPE_H265.IDR_W_RADL ||
+      nalTypeH265 === NAL_TYPE_H265.IDR_N_LP ||
+      nalTypeH265 === NAL_TYPE_H265.CRA_NUT
+    ) {
+      const isKeyframe =
+        nalTypeH265 === NAL_TYPE_H265.IDR_W_RADL ||
+        nalTypeH265 === NAL_TYPE_H265.IDR_N_LP ||
+        nalTypeH265 === NAL_TYPE_H265.CRA_NUT ||
+        nalTypeH265 === NAL_TYPE_H265.VPS ||
+        nalTypeH265 === NAL_TYPE_H265.SPS ||
+        nalTypeH265 === NAL_TYPE_H265.PPS
+
+      if (DEBUG_MODE)
+        console.log(`[UDP Bridge] 检测到 H.265 NAL: 类型=${nalTypeH265}, 关键帧=${isKeyframe}`)
+
+      return {
+        type: 'h265',
+        isKeyframe,
+        nalType: nalTypeH265,
+        timestamp
+      }
+    }
+
+    // 如果不是 H.265，尝试 H.264
+    const isKeyframeH264 =
+      nalTypeH264 === NAL_TYPE_H264.IDR ||
+      nalTypeH264 === NAL_TYPE_H264.SPS ||
+      nalTypeH264 === NAL_TYPE_H264.PPS
+
+    if (DEBUG_MODE)
+      console.log(`[UDP Bridge] 检测到 H.264 NAL: 类型=${nalTypeH264}, 关键帧=${isKeyframeH264}`)
 
     return {
       type: 'h264',
-      isKeyframe,
-      nalType,
+      isKeyframe: isKeyframeH264,
+      nalType: nalTypeH264,
       timestamp
     }
   }
 
+  if (DEBUG_MODE) console.warn('[UDP Bridge] 未知帧类型, 大小:', data.length)
   return { type: 'unknown', isKeyframe: false, timestamp }
-}
-
-// ==================== 编码格式处理 ====================
-function handleMjpegData(msg: Buffer): void {
-  if (isCompleteJpegFrame(msg)) {
-    sendFrameToRenderer(msg, { type: 'jpeg', isKeyframe: true, timestamp: Date.now() })
-    return
-  }
-
-  // 尝试解析分片帧头
-  if (msg.length >= 12) {
-    const frameSize = msg.readUInt32LE(0)
-    const chunkIndex = msg.readUInt32LE(4)
-    const totalChunks = msg.readUInt32LE(8)
-    const payload = msg.subarray(12)
-
-    if (frameSize > 0 && frameSize < 10 * 1024 * 1024 && totalChunks > 0 && totalChunks < 1000) {
-      handleFragmentedFrame(frameSize, chunkIndex, totalChunks, payload)
-      return
-    }
-  }
-
-  handleRawJpegData(msg)
-}
-
-function handleH264Data(msg: Buffer, frameInfo: FrameInfo): void {
-  sendFrameToRenderer(msg, frameInfo)
-}
-
-function handleRawData(msg: Buffer): void {
-  handleRawJpegData(msg)
-}
-
-function isCompleteJpegFrame(data: Buffer): boolean {
-  if (data.length < 4) return false
-  return (
-    data[0] === 0xff &&
-    data[1] === 0xd8 &&
-    data[data.length - 2] === 0xff &&
-    data[data.length - 1] === 0xd9
-  )
-}
-
-function handleFragmentedFrame(
-  frameSize: number,
-  chunkIndex: number,
-  totalChunks: number,
-  payload: Buffer
-): void {
-  if (chunkIndex === 0) {
-    frameBuffer = Buffer.alloc(frameSize)
-    expectedFrameSize = frameSize
-  }
-
-  if (!frameBuffer || expectedFrameSize !== frameSize) {
-    stats.droppedFrames++
-    frameBuffer = null
-    return
-  }
-
-  const chunkSize = Math.ceil(frameSize / totalChunks)
-  const offset = chunkIndex * chunkSize
-  payload.copy(frameBuffer, offset)
-
-  if (chunkIndex === totalChunks - 1) {
-    if (isCompleteJpegFrame(frameBuffer)) {
-      sendFrameToRenderer(frameBuffer, { type: 'jpeg', isKeyframe: true, timestamp: Date.now() })
-    } else {
-      stats.droppedFrames++
-    }
-    frameBuffer = null
-    expectedFrameSize = 0
-  }
-}
-
-function handleRawJpegData(data: Buffer): void {
-  const soiIndex = data.indexOf(JPEG_SOI)
-  const eoiIndex = data.indexOf(JPEG_EOI)
-  const jpegInfo: FrameInfo = { type: 'jpeg', isKeyframe: true, timestamp: Date.now() }
-
-  if (soiIndex !== -1 && eoiIndex !== -1 && eoiIndex > soiIndex) {
-    const frame = data.subarray(soiIndex, eoiIndex + 2)
-    sendFrameToRenderer(frame, jpegInfo)
-    frameBuffer = null
-    return
-  }
-
-  if (soiIndex !== -1) {
-    frameBuffer = Buffer.from(data.subarray(soiIndex))
-    return
-  }
-
-  if (frameBuffer && eoiIndex !== -1) {
-    const combined = Buffer.concat([frameBuffer, data.subarray(0, eoiIndex + 2)])
-    sendFrameToRenderer(combined, jpegInfo)
-    frameBuffer = null
-    return
-  }
-
-  if (frameBuffer) {
-    frameBuffer = Buffer.concat([frameBuffer, data])
-    if (frameBuffer.length > 5 * 1024 * 1024) {
-      console.warn('[UDP Bridge] 帧缓冲区过大，丢弃')
-      stats.droppedFrames++
-      frameBuffer = null
-    }
-  }
 }
 
 // ==================== 帧发送 ====================
@@ -454,7 +454,7 @@ function sendFrameToRenderer(frame: Buffer, frameInfo: FrameInfo): void {
 
 // ==================== 清理 ====================
 export function cleanupUdpBridge(): void {
-  console.log('[UDP Bridge] 清理资源')
+  if (DEBUG_MODE) console.log('[UDP Bridge] 清理资源')
   stopUdpServer()
   mainWindow = null
 }

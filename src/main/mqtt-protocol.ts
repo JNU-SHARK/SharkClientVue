@@ -587,13 +587,85 @@ export interface ParsedMqttMessage {
 
 // ==================== Topic 到消息类型映射 ====================
 
+// Proto 消息名称到内部消息类型的映射表
+const PROTO_MESSAGE_TO_TYPE: Record<string, MessageType> = {
+  // 上行消息 (rm_client_up)
+  RemoteControl: 'remote_control',
+  MapClickInfoNotify: 'map_click_info_notify',
+  AssemblyCommand: 'assembly_command',
+  RobotPerformanceSelectionCommand: 'robot_performance_selection_command',
+  HeroDeployModeEventCommand: 'hero_deploy_mode_event_command',
+  RuneActivateCommand: 'rune_activate_command',
+  DartCommand: 'dart_command',
+  GuardCtrlCommand: 'guard_ctrl_command',
+  AirSupportCommand: 'air_support_command',
+
+  // 下行消息 (rm_client_down)
+  GameStatus: 'game_status',
+  GlobalUnitStatus: 'global_unit_status',
+  GlobalLogisticsStatus: 'global_logistics_status',
+  GlobalSpecialMechanism: 'global_special_mechanism',
+  Event: 'event',
+  RobotInjuryStat: 'robot_injury_stat',
+  RobotRespawnStatus: 'robot_respawn_status',
+  RobotStaticStatus: 'robot_static_status',
+  RobotDynamicStatus: 'robot_dynamic_status',
+  RobotModuleStatus: 'robot_module_status',
+  RobotPosition: 'robot_position',
+  Buff: 'buff',
+  PenaltyInfo: 'penalty_info',
+  RobotPathPlanInfo: 'robot_path_plan_info',
+  RaderInfoToClient: 'rader_info_to_client',
+  CustomByteBlock: 'custom_byte_block',
+  TechCoreMotionStateSync: 'tech_core_motion_state_sync',
+  RobotPerformanceSelectionSync: 'robot_performance_selection_sync',
+  DeployModeStatusSync: 'deploy_mode_status_sync',
+  RuneStatusSync: 'rune_status_sync',
+  SentinelStatusSync: 'sentinel_status_sync',
+  DartSelectTargetStatusSync: 'dart_select_target_status_sync',
+  GuardCtrlResult: 'guard_ctrl_result',
+  AirSupportStatusSync: 'air_support_status_sync'
+}
+
+// 反向映射：内部消息类型 -> Proto 消息名称
+const TYPE_TO_PROTO_MESSAGE: Record<MessageType, string> = Object.entries(
+  PROTO_MESSAGE_TO_TYPE
+).reduce(
+  (acc, [protoName, msgType]) => {
+    acc[msgType] = protoName
+    return acc
+  },
+  {} as Record<MessageType, string>
+)
+
+/**
+ * 将内部消息类型转换为 Proto 消息名称
+ */
+export function getProtoMessageName(type: MessageType): string | undefined {
+  return TYPE_TO_PROTO_MESSAGE[type]
+}
+
 /**
  * 根据 MQTT topic 推断消息类型
+ * Topic 名称直接就是 Proto 消息名称（无前缀）
  */
 export function parseTopicType(topic: string): MessageType {
+  // 直接匹配 topic（消息名称）
+  if (PROTO_MESSAGE_TO_TYPE[topic]) {
+    return PROTO_MESSAGE_TO_TYPE[topic]
+  }
+
+  // 兼容旧的命名方式（小写下划线）
   const lowerTopic = topic.toLowerCase()
 
-  // 匹配规则：使用 topic 路径推断消息类型
+  // 检查映射表的 key（大小写不敏感）
+  for (const [protoName, msgType] of Object.entries(PROTO_MESSAGE_TO_TYPE)) {
+    if (protoName.toLowerCase() === lowerTopic) {
+      return msgType
+    }
+  }
+
+  // 向后兼容的路径匹配
   if (lowerTopic.includes('remote_control') || lowerTopic.includes('/control/input')) {
     return 'remote_control'
   }
@@ -712,20 +784,54 @@ export function convertProtobufData(type: MessageType, decoded: any): AnyMessage
         return convertGameStatus(decoded)
       case 'global_unit_status':
         return convertGlobalUnitStatus(decoded)
-      case 'robot_dynamic_status':
-        return convertRobotDynamicStatus(decoded)
-      case 'robot_static_status':
-        return convertRobotStaticStatus(decoded)
-      case 'robot_position':
-        return convertRobotPosition(decoded)
+      case 'global_logistics_status':
+        return convertGlobalLogisticsStatus(decoded)
+      case 'global_special_mechanism':
+        return convertGlobalSpecialMechanism(decoded)
       case 'event':
         return convertEvent(decoded)
+      case 'robot_injury_stat':
+        return convertRobotInjuryStat(decoded)
+      case 'robot_respawn_status':
+        return convertRobotRespawnStatus(decoded)
+      case 'robot_static_status':
+        return convertRobotStaticStatus(decoded)
+      case 'robot_dynamic_status':
+        return convertRobotDynamicStatus(decoded)
+      case 'robot_module_status':
+        return convertRobotModuleStatus(decoded)
+      case 'robot_position':
+        return convertRobotPosition(decoded)
       case 'buff':
         return convertBuff(decoded)
-      // 其他类型的转换器可以按需添加
+      case 'penalty_info':
+        return convertPenaltyInfo(decoded)
+      case 'robot_path_plan_info':
+        return convertRobotPathPlanInfo(decoded)
+      case 'rader_info_to_client':
+        return convertRaderInfoToClient(decoded)
+      case 'custom_byte_block':
+        return convertCustomByteBlock(decoded)
+      case 'tech_core_motion_state_sync':
+        return convertTechCoreMotionStateSync(decoded)
+      case 'robot_performance_selection_sync':
+        return convertRobotPerformanceSelectionSync(decoded)
+      case 'deploy_mode_status_sync':
+        return convertDeployModeStatusSync(decoded)
+      case 'rune_status_sync':
+        return convertRuneStatusSync(decoded)
+      case 'sentinel_status_sync':
+        return convertSentinelStatusSync(decoded)
+      case 'dart_select_target_status_sync':
+        return convertDartSelectTargetStatusSync(decoded)
+      case 'guard_ctrl_result':
+        return convertGuardCtrlResult(decoded)
+      case 'air_support_status_sync':
+        return convertAirSupportStatusSync(decoded)
       default:
-        console.warn(`[MQTT Protocol] 未实现的消息类型转换: ${type}`)
-        return null
+        // 对于未知类型，直接返回原始对象
+        console.warn(`[MQTT Protocol] 未实现的消息类型转换: ${type}，返回原始数据`)
+        return decoded as AnyMessage
     }
   } catch (error) {
     console.error('[MQTT Protocol] 转换 Protobuf 数据失败:', error)
@@ -846,6 +952,185 @@ function convertBuff(decoded: any): Buff {
   }
 }
 
+function convertGlobalLogisticsStatus(decoded: any): GlobalLogisticsStatus {
+  return {
+    remainingEconomy: Number(decoded.remainingEconomy ?? decoded.remaining_economy ?? 0),
+    totalEconomyObtained: BigInt(
+      decoded.totalEconomyObtained ?? decoded.total_economy_obtained ?? 0
+    ),
+    techLevel: Number(decoded.techLevel ?? decoded.tech_level ?? 0),
+    encryptionLevel: Number(decoded.encryptionLevel ?? decoded.encryption_level ?? 0)
+  }
+}
+
+function convertGlobalSpecialMechanism(decoded: any): GlobalSpecialMechanism {
+  return {
+    mechanismId: Array.isArray(decoded.mechanismId)
+      ? decoded.mechanismId.map(Number)
+      : Array.isArray(decoded.mechanism_id)
+        ? decoded.mechanism_id.map(Number)
+        : [],
+    mechanismTimeSec: Array.isArray(decoded.mechanismTimeSec)
+      ? decoded.mechanismTimeSec.map(Number)
+      : Array.isArray(decoded.mechanism_time_sec)
+        ? decoded.mechanism_time_sec.map(Number)
+        : []
+  }
+}
+
+function convertRobotInjuryStat(decoded: any): RobotInjuryStat {
+  return {
+    totalDamage: Number(decoded.totalDamage ?? decoded.total_damage ?? 0),
+    collisionDamage: Number(decoded.collisionDamage ?? decoded.collision_damage ?? 0),
+    smallProjectileDamage: Number(
+      decoded.smallProjectileDamage ?? decoded.small_projectile_damage ?? 0
+    ),
+    largeProjectileDamage: Number(
+      decoded.largeProjectileDamage ?? decoded.large_projectile_damage ?? 0
+    ),
+    dartSplashDamage: Number(decoded.dartSplashDamage ?? decoded.dart_splash_damage ?? 0),
+    moduleOfflineDamage: Number(decoded.moduleOfflineDamage ?? decoded.module_offline_damage ?? 0),
+    wifiOfflineDamage: Number(decoded.wifiOfflineDamage ?? decoded.wifi_offline_damage ?? 0),
+    penaltyDamage: Number(decoded.penaltyDamage ?? decoded.penalty_damage ?? 0),
+    serverKillDamage: Number(decoded.serverKillDamage ?? decoded.server_kill_damage ?? 0),
+    killerId: Number(decoded.killerId ?? decoded.killer_id ?? 0)
+  }
+}
+
+function convertRobotRespawnStatus(decoded: any): RobotRespawnStatus {
+  return {
+    isPendingRespawn: Boolean(decoded.isPendingRespawn ?? decoded.is_pending_respawn ?? false),
+    totalRespawnProgress: Number(
+      decoded.totalRespawnProgress ?? decoded.total_respawn_progress ?? 0
+    ),
+    currentRespawnProgress: Number(
+      decoded.currentRespawnProgress ?? decoded.current_respawn_progress ?? 0
+    ),
+    canFreeRespawn: Boolean(decoded.canFreeRespawn ?? decoded.can_free_respawn ?? false),
+    goldCostForRespawn: Number(decoded.goldCostForRespawn ?? decoded.gold_cost_for_respawn ?? 0),
+    canPayForRespawn: Boolean(decoded.canPayForRespawn ?? decoded.can_pay_for_respawn ?? false)
+  }
+}
+
+function convertRobotModuleStatus(decoded: any): RobotModuleStatus {
+  return {
+    powerManager: Number(decoded.powerManager ?? decoded.power_manager ?? 0),
+    rfid: Number(decoded.rfid ?? 0),
+    lightStrip: Number(decoded.lightStrip ?? decoded.light_strip ?? 0),
+    smallShooter: Number(decoded.smallShooter ?? decoded.small_shooter ?? 0),
+    bigShooter: Number(decoded.bigShooter ?? decoded.big_shooter ?? 0),
+    uwb: Number(decoded.uwb ?? 0),
+    armor: Number(decoded.armor ?? 0),
+    videoTransmission: Number(decoded.videoTransmission ?? decoded.video_transmission ?? 0),
+    capacitor: Number(decoded.capacitor ?? 0),
+    mainController: Number(decoded.mainController ?? decoded.main_controller ?? 0)
+  }
+}
+
+function convertPenaltyInfo(decoded: any): PenaltyInfo {
+  return {
+    penaltyType: Number(decoded.penaltyType ?? decoded.penalty_type ?? 0) as PenaltyType,
+    penaltyEffectSec: Number(decoded.penaltyEffectSec ?? decoded.penalty_effect_sec ?? 0),
+    totalPenaltyNum: Number(decoded.totalPenaltyNum ?? decoded.total_penalty_num ?? 0)
+  }
+}
+
+function convertRobotPathPlanInfo(decoded: any): RobotPathPlanInfo {
+  return {
+    intention: Number(decoded.intention ?? 0) as SentinelIntention,
+    startPosX: Number(decoded.startPosX ?? decoded.start_pos_x ?? 0),
+    startPosY: Number(decoded.startPosY ?? decoded.start_pos_y ?? 0),
+    offsetX: Array.isArray(decoded.offsetX)
+      ? decoded.offsetX.map(Number)
+      : Array.isArray(decoded.offset_x)
+        ? decoded.offset_x.map(Number)
+        : [],
+    offsetY: Array.isArray(decoded.offsetY)
+      ? decoded.offsetY.map(Number)
+      : Array.isArray(decoded.offset_y)
+        ? decoded.offset_y.map(Number)
+        : [],
+    senderId: Number(decoded.senderId ?? decoded.sender_id ?? 0)
+  }
+}
+
+function convertRaderInfoToClient(decoded: any): RaderInfoToClient {
+  return {
+    targetRobotId: Number(decoded.targetRobotId ?? decoded.target_robot_id ?? 0),
+    targetPosX: Number(decoded.targetPosX ?? decoded.target_pos_x ?? 0),
+    targetPosY: Number(decoded.targetPosY ?? decoded.target_pos_y ?? 0),
+    torwardAngle: Number(decoded.torwardAngle ?? decoded.torward_angle ?? 0),
+    isHighLight: Number(decoded.isHighLight ?? decoded.is_high_light ?? 0)
+  }
+}
+
+function convertCustomByteBlock(decoded: any): CustomByteBlock {
+  return {
+    data: decoded.data instanceof Uint8Array ? decoded.data : new Uint8Array(decoded.data ?? [])
+  }
+}
+
+function convertTechCoreMotionStateSync(decoded: any): TechCoreMotionStateSync {
+  return {
+    maximumDifficultyLevel: Number(
+      decoded.maximumDifficultyLevel ?? decoded.maximum_difficulty_level ?? 0
+    ),
+    status: Number(decoded.status ?? 0) as TechCoreStatus
+  }
+}
+
+function convertRobotPerformanceSelectionSync(decoded: any): RobotPerformanceSelectionSync {
+  return {
+    shooter: Number(decoded.shooter ?? 0) as PerformanceSystemShooter,
+    chassis: Number(decoded.chassis ?? 0) as PerformanceSystemChassis
+  }
+}
+
+function convertDeployModeStatusSync(decoded: any): DeployModeStatusSync {
+  return {
+    status: Number(decoded.status ?? 0)
+  }
+}
+
+function convertRuneStatusSync(decoded: any): RuneStatusSync {
+  return {
+    runeStatus: Number(decoded.runeStatus ?? decoded.rune_status ?? 0) as RuneStatus,
+    activatedArms: Number(decoded.activatedArms ?? decoded.activated_arms ?? 0),
+    averageRings: Number(decoded.averageRings ?? decoded.average_rings ?? 0)
+  }
+}
+
+function convertSentinelStatusSync(decoded: any): SentinelStatusSync {
+  return {
+    postureId: Number(decoded.postureId ?? decoded.posture_id ?? 0),
+    isWeakened: Boolean(decoded.isWeakened ?? decoded.is_weakened ?? false)
+  }
+}
+
+function convertDartSelectTargetStatusSync(decoded: any): DartSelectTargetStatusSync {
+  return {
+    targetId: Number(decoded.targetId ?? decoded.target_id ?? 0),
+    open: Boolean(decoded.open ?? false)
+  }
+}
+
+function convertGuardCtrlResult(decoded: any): GuardCtrlResult {
+  return {
+    commandId: Number(decoded.commandId ?? decoded.command_id ?? 0),
+    resultCode: Number(decoded.resultCode ?? decoded.result_code ?? 0)
+  }
+}
+
+function convertAirSupportStatusSync(decoded: any): AirSupportStatusSync {
+  return {
+    airsupportStatus: Number(
+      decoded.airsupportStatus ?? decoded.airsupport_status ?? 0
+    ) as AirSupportStatus,
+    leftTime: Number(decoded.leftTime ?? decoded.left_time ?? 0),
+    costCoins: Number(decoded.costCoins ?? decoded.cost_coins ?? 0)
+  }
+}
+
 // ==================== 主解析函数 ====================
 
 /**
@@ -866,7 +1151,22 @@ export function parseIncomingMessage(
   // 尝试 Protobuf 解码
   if (protobufDecoder) {
     try {
-      const decoded = protobufDecoder(messageType, message)
+      // 将内部消息类型转换为 Proto 消息名称（如 'game_status' -> 'GameStatus'）
+      const protoName = getProtoMessageName(messageType) || topic
+      const decoded = protobufDecoder(protoName, message)
+
+      if (decoded === null) {
+        console.warn(`[MQTT Protocol] Protobuf 解码返回 null, topic=${topic}, protoName=${protoName}`)
+        return {
+          topic,
+          messageType,
+          data: null,
+          raw: message.toString('base64'),
+          timestamp,
+          parseSuccess: false
+        }
+      }
+
       const data = convertProtobufData(messageType, decoded)
 
       return {

@@ -94,6 +94,7 @@ export const H265_DECODER_CONFIG = {
 
 /**
  * 默认 MQTT 配置
+ * 主题名称直接使用 Proto 消息名称，无前缀
  */
 export const DEFAULT_MQTT_CONFIG = {
   brokerUrl: 'mqtt://192.168.12.1:3333',
@@ -101,7 +102,33 @@ export const DEFAULT_MQTT_CONFIG = {
   clientId: '',
   username: '',
   password: '',
-  topics: ['sharkclient/#']
+  topics: [
+    // 下行消息 (服务器 -> 客户端)
+    'GameStatus',
+    'GlobalUnitStatus',
+    'GlobalLogisticsStatus',
+    'GlobalSpecialMechanism',
+    'Event',
+    'RobotInjuryStat',
+    'RobotRespawnStatus',
+    'RobotStaticStatus',
+    'RobotDynamicStatus',
+    'RobotModuleStatus',
+    'RobotPosition',
+    'Buff',
+    'PenaltyInfo',
+    'RobotPathPlanInfo',
+    'RaderInfoToClient',
+    'CustomByteBlock',
+    'TechCoreMotionStateSync',
+    'RobotPerformanceSelectionSync',
+    'DeployModeStatusSync',
+    'RuneStatusSync',
+    'SentinelStatusSync',
+    'DartSelectTargetStatusSync',
+    'GuardCtrlResult',
+    'AirSupportStatusSync'
+  ]
 }
 
 /**

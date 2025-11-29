@@ -11,6 +11,16 @@ import { initUdpBridge, cleanupUdpBridge } from './udp-bridge'
 import { initSignalingServer, cleanupSignalingServer } from './signaling-server'
 import { initMqttService, cleanupMqttService } from './mqtt-service'
 
+// --- GPU 崩溃修复: 添加命令行参数 ---
+// 在 app.ready 之前配置，防止 GPU 进程崩溃
+app.commandLine.appendSwitch('disable-gpu-sandbox')
+app.commandLine.appendSwitch('disable-software-rasterizer')
+app.commandLine.appendSwitch('disable-gpu-driver-bug-workarounds')
+app.commandLine.appendSwitch('ignore-gpu-blocklist')
+// 如果问题仍然存在，可以尝试完全禁用 GPU 加速（但会影响性能）
+// app.disableHardwareAcceleration()
+// --- 结束 ---
+
 // --- 必须在 app.ready 之前注册自定义协议 ---
 protocol.registerSchemesAsPrivileged([
   {
@@ -92,6 +102,72 @@ try {
   console.log('[Main] 机器人配置加载成功')
 } catch (error) {
   console.error('[Main] 机器人配置加载失败:', error)
+}
+// --- 结束 ---
+
+// --- 3D 模型预加载缓存 ---
+interface ModelCache {
+  gltfData: ArrayBuffer | null
+  binData: ArrayBuffer | null
+  loaded: boolean
+  loading: boolean
+}
+
+const modelCache: ModelCache = {
+  gltfData: null,
+  binData: null,
+  loaded: false,
+  loading: false
+}
+
+/**
+ * 预加载 3D 地图模型
+ */
+async function preloadMapModel(): Promise<void> {
+  if (modelCache.loaded || modelCache.loading) {
+    return
+  }
+
+  modelCache.loading = true
+  console.log('[Main] 开始预加载 3D 地图模型...')
+
+  try {
+    const gltfPath = join(__dirname, '../../resources/models/map/rmuc2026.gltf')
+    const binPath = join(__dirname, '../../resources/models/map/data.bin')
+
+    // 并行读取两个文件
+    const [gltfBuffer, binBuffer] = await Promise.all([
+      existsSync(gltfPath)
+        ? Promise.resolve(readFileSync(gltfPath))
+        : Promise.resolve(null),
+      existsSync(binPath)
+        ? Promise.resolve(readFileSync(binPath))
+        : Promise.resolve(null)
+    ])
+
+    if (gltfBuffer) {
+      modelCache.gltfData = gltfBuffer.buffer.slice(
+        gltfBuffer.byteOffset,
+        gltfBuffer.byteOffset + gltfBuffer.byteLength
+      )
+      console.log('[Main] glTF 文件预加载成功，大小:', gltfBuffer.length, 'bytes')
+    }
+
+    if (binBuffer) {
+      modelCache.binData = binBuffer.buffer.slice(
+        binBuffer.byteOffset,
+        binBuffer.byteOffset + binBuffer.byteLength
+      )
+      console.log('[Main] BIN 文件预加载成功，大小:', binBuffer.length, 'bytes')
+    }
+
+    modelCache.loaded = true
+    console.log('[Main] 3D 地图模型预加载完成')
+  } catch (error) {
+    console.error('[Main] 3D 模型预加载失败:', error)
+  } finally {
+    modelCache.loading = false
+  }
 }
 // --- 结束 ---
 
@@ -391,7 +467,11 @@ function createWindow(): void {
       sandbox: false,
       contextIsolation: true, // 启用上下文隔离
       nodeIntegration: false, // 禁用 Node.js 集成
-      autoplayPolicy: 'no-user-gesture-required' // 新增: 禁用自动播放策略
+      autoplayPolicy: 'no-user-gesture-required', // 新增: 禁用自动播放策略
+      // GPU 相关配置，提高稳定性
+      offscreen: false,
+      enableWebSQL: false,
+      webgl: true
     }
   })
 
@@ -457,6 +537,94 @@ function createWindow(): void {
     const settings = readSettings()
     settings.boundaryCorners = corners
     writeSettings(settings)
+  })
+
+  // --- 新增: 通用设置 API ---
+  ipcMain.handle('get-setting', (_event, key: string) => {
+    const settings = readSettings()
+    return settings[key]
+  })
+  ipcMain.handle('save-setting', (_event, key: string, value: unknown) => {
+    const settings = readSettings()
+    settings[key] = value
+    writeSettings(settings)
+    return true
+  })
+  // --- 结束 ---
+
+  // --- 新增: 获取3D模型文件的完整路径 ---
+  ipcMain.handle('get-model-path', (_event, relativePath: string) => {
+    try {
+      const fullPath = join(__dirname, '../../resources', relativePath)
+      console.log('[Main] 模型路径请求:', relativePath, '-> 完整路径:', fullPath)
+      // 检查文件是否存在
+      if (existsSync(fullPath)) {
+        // 返回 app:// 协议的URL，使用已注册的自定义协议
+        const appUrl = `app://${relativePath}`
+        console.log('[Main] 返回模型URL:', appUrl)
+        return appUrl
+      } else {
+        console.error('[Main] 模型文件不存在:', fullPath)
+        return null
+      }
+    } catch (error) {
+      console.error('[Main] 获取模型路径失败:', error)
+      return null
+    }
+  })
+
+  // --- 新增: 读取3D模型文件内容 ---
+  ipcMain.handle('read-model-file', async (_event, relativePath: string) => {
+    try {
+      const fullPath = join(__dirname, '../../resources', relativePath)
+      console.log('[Main] 读取模型文件:', fullPath)
+
+      if (!existsSync(fullPath)) {
+        console.error('[Main] 模型文件不存在:', fullPath)
+        return null
+      }
+
+      const fileContent = readFileSync(fullPath)
+      console.log('[Main] 模型文件读取成功，大小:', fileContent.length, 'bytes')
+
+      // 返回 ArrayBuffer
+      return fileContent.buffer.slice(
+        fileContent.byteOffset,
+        fileContent.byteOffset + fileContent.byteLength
+      )
+    } catch (error) {
+      console.error('[Main] 读取模型文件失败:', error)
+      return null
+    }
+  })
+  // --- 结束 ---
+
+  // --- 新增: 获取预加载的3D模型数据 ---
+  ipcMain.handle('get-preloaded-model', async () => {
+    // 如果还没加载完成，等待加载
+    if (!modelCache.loaded && modelCache.loading) {
+      console.log('[Main] 等待模型预加载完成...')
+      // 最多等待 5 秒
+      for (let i = 0; i < 50; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        if (modelCache.loaded) break
+      }
+    }
+
+    if (!modelCache.loaded) {
+      console.log('[Main] 模型未预加载，返回 null')
+      return null
+    }
+
+    console.log('[Main] 返回预加载的模型数据')
+    return {
+      gltfData: modelCache.gltfData,
+      binData: modelCache.binData
+    }
+  })
+
+  ipcMain.handle('is-model-preloaded', () => {
+    return modelCache.loaded
   })
   // --- 结束 ---
 
@@ -638,6 +806,10 @@ app.whenReady().then(() => {
   })
 
   createSplashWindow()
+
+  // 在闪屏阶段预加载 3D 模型
+  preloadMapModel()
+
   createWindow()
 
   // --- 初始化共享内存/Named Pipe 桥接 ---
