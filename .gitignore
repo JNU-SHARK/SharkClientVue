@@ -24,3 +24,4 @@ out
 # Backups
 *.backup
 *.bak
+resources/models/map/*.glb
