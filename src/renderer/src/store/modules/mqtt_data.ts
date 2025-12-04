@@ -80,33 +80,44 @@ const ROBOT_TYPE_TO_ID: Record<string, number> = {
  * 完整的机器人数据（合并静态+动态+位置+模块）
  */
 interface RobotData {
-  // 静态属性
+  // 静态属性（由 RobotStaticStatus 消息提供）
   robotId: number
   robotType: number
   team: 'red' | 'blue'
+  connectionState: number // 连接状态(0=未连接, 1=连接)
+  fieldState: number // 上场状态(0=已上场,1=未上场)
+  performanceSystemShooter: number // 性能体系-发射机构
+  performanceSystemChassis: number // 性能体系-底盘
+  
   // 动态状态
   currentHealth: number
-  maxHealth: number
+  maxHealth: number // 由服务器提供
   currentHeat: number
-  maxHeat: number
+  maxHeat: number // 由服务器提供
+  heatCooldownRate: number // 热量冷却速率(每秒) - 由服务器提供
   currentChassisEnergy: number
-  maxChassisEnergy: number
+  maxChassisEnergy: number // 由服务器提供
   currentBufferEnergy: number
-  maxBufferEnergy: number
+  maxBufferEnergy: number // 由服务器提供
+  maxPower: number // 最大功率 - 由服务器提供
   remainingAmmo: number
-  level: number
+  level: number // 当前等级 - 由服务器提供
   currentExperience: number
+  
   // 位置
   x: number
   y: number
   z: number
   yaw: number
+  
   // 模块状态
   moduleStatus: RobotModuleStatus | null
+  
   // 其他状态
   isAlive: boolean
   isPendingRespawn: boolean
   isOutOfCombat: boolean
+  
   // 时间戳
   lastUpdate: number
 }
@@ -240,16 +251,24 @@ export const useMqttDataStore = defineStore('mqttData', () => {
       robotId,
       robotType: 0,
       team,
+      // 连接和状态信息（等待服务器同步）
+      connectionState: 0,
+      fieldState: 1,
+      performanceSystemShooter: 0,
+      performanceSystemChassis: 0,
+      // 动态状态
       currentHealth: 0,
-      maxHealth: 600,
+      maxHealth: 600, // 服务器会更新
       currentHeat: 0,
-      maxHeat: 240,
+      maxHeat: 240, // 服务器会更新
+      heatCooldownRate: 10, // 服务器会更新
       currentChassisEnergy: 0,
-      maxChassisEnergy: 150,
+      maxChassisEnergy: 150, // 服务器会更新
       currentBufferEnergy: 0,
-      maxBufferEnergy: 60,
+      maxBufferEnergy: 60, // 服务器会更新
+      maxPower: 45, // 服务器会更新
       remainingAmmo: 0,
-      level: 1,
+      level: 1, // 服务器会更新
       currentExperience: 0,
       x: 0,
       y: 0,
@@ -451,22 +470,33 @@ export const useMqttDataStore = defineStore('mqttData', () => {
         robotId,
         robotType: 0,
         team,
+        // 连接和状态信息（等待服务器同步）
+        connectionState: 0,
+        fieldState: 1,
+        performanceSystemShooter: 0,
+        performanceSystemChassis: 0,
+        // 动态状态（默认值）
         currentHealth: 0,
-        maxHealth: 600,
+        maxHealth: 600, // 服务器会更新
         currentHeat: 0,
-        maxHeat: 240,
+        maxHeat: 240, // 服务器会更新
+        heatCooldownRate: 10, // 服务器会更新
         currentChassisEnergy: 0,
-        maxChassisEnergy: 150,
+        maxChassisEnergy: 150, // 服务器会更新
         currentBufferEnergy: 0,
-        maxBufferEnergy: 60,
+        maxBufferEnergy: 60, // 服务器会更新
+        maxPower: 45, // 服务器会更新
         remainingAmmo: 0,
-        level: 1,
+        level: 1, // 服务器会更新
         currentExperience: 0,
+        // 位置
         x: 0,
         y: 0,
         z: 0,
         yaw: 0,
+        // 模块状态
         moduleStatus: null,
+        // 其他状态
         isAlive: false,
         isPendingRespawn: false,
         isOutOfCombat: false,
@@ -543,21 +573,36 @@ export const useMqttDataStore = defineStore('mqttData', () => {
 
   /**
    * 更新机器人静态状态
+   * 注意：机器人 ID 由服务器在此消息中提供，所有静态属性均由服务器同步
    */
   function updateRobotStaticStatus(status: RobotStaticStatus): void {
     const team = getRobotTeam(status.robotId)
     const robot = getOrCreateRobot(status.robotId, team)
 
+    // 连接和状态信息（服务器提供）
+    robot.connectionState = status.connectionState
+    robot.fieldState = status.fieldState
+    robot.isAlive = status.aliveState === 1
+
+    // 机器人基本信息（服务器提供）
     robot.robotType = status.robotType
     robot.level = status.level
+
+    // 性能体系（服务器提供）
+    robot.performanceSystemShooter = status.performanceSystemShooter
+    robot.performanceSystemChassis = status.performanceSystemChassis
+
+    // 最大值配置（服务器提供，不再从配置文件读取）
     robot.maxHealth = status.maxHealth
     robot.maxHeat = status.maxHeat
-    robot.maxChassisEnergy = status.maxChassisEnergy
+    robot.heatCooldownRate = status.heatCooldownRate
+    robot.maxPower = status.maxPower
     robot.maxBufferEnergy = status.maxBufferEnergy
-    robot.isAlive = status.aliveState === 1
+    robot.maxChassisEnergy = status.maxChassisEnergy
+
     robot.lastUpdate = Date.now()
 
-    console.log('[MQTT] 机器人静态状态更新:', status.robotId, status)
+    console.log('[MQTT] 机器人静态状态更新 (ID:', status.robotId, ', 类型:', status.robotType, ', 等级:', status.level, ')')
   }
 
   /**
