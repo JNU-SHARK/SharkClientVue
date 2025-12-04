@@ -23,6 +23,7 @@
   <options>
     <resizable>true</resizable>
     <defaultTeam>inherit</defaultTeam>
+    <defaultVisible>false</defaultVisible>
   </options>
   
   <!-- 显示内容配置 -->

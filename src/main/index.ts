@@ -701,6 +701,24 @@ function createWindow(): void {
   })
   // --- 结束 ---
 
+  // --- 新增: 读取 YAML 配置文件 ---
+  ipcMain.handle('read-yaml-config', (_event, filename: string) => {
+    try {
+      const configPath = join(__dirname, '../../resources', filename)
+      if (!existsSync(configPath)) {
+        console.warn(`[Main] YAML 配置文件不存在: ${configPath}`)
+        return null
+      }
+      const content = readFileSync(configPath, 'utf-8')
+      const yaml = require('js-yaml')
+      return yaml.load(content)
+    } catch (error) {
+      console.error(`[Main] 读取 YAML 配置失败: ${filename}`, error)
+      return null
+    }
+  })
+  // --- 结束 ---
+
   // --- 修改: 边界框数据持久化 IPC ---
   ipcMain.handle('get-boundary-corners', () => {
     const settings = readSettings()

@@ -22,6 +22,10 @@ export interface HudPanelTemplate {
   options: {
     resizable: boolean
     defaultTeam?: string
+    hideTitleBar?: boolean
+    transparent?: boolean
+    defaultVisible?: boolean
+    opacity?: number
   }
   content: {
     component: string
@@ -96,6 +100,16 @@ export const useHudTemplatesStore = defineStore('hud-templates', () => {
       if (optsNode) {
         options.resizable = optsNode.querySelector('resizable')?.textContent === 'true'
         options.defaultTeam = optsNode.querySelector('defaultTeam')?.textContent || undefined
+        options.hideTitleBar = optsNode.querySelector('hideTitleBar')?.textContent === 'true'
+        options.transparent = optsNode.querySelector('transparent')?.textContent === 'true'
+        const defaultVisibleNode = optsNode.querySelector('defaultVisible')
+        if (defaultVisibleNode) {
+          options.defaultVisible = defaultVisibleNode.textContent === 'true'
+        }
+        const opacityNode = optsNode.querySelector('opacity')
+        if (opacityNode && opacityNode.textContent) {
+          options.opacity = parseFloat(opacityNode.textContent)
+        }
       }
 
       // Content

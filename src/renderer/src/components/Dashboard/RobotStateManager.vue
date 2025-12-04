@@ -1,37 +1,48 @@
 <template>
-  <div class="robot-state-manager">
-    <div class="robot-status-main">
-      <!-- 左侧：头像与等级 -->
-      <div class="avatar-section">
-        <div class="avatar-circle">
-          <!-- 机器人图片 (暂时用 CSS 渐变代替) -->
-          <div class="robot-img-placeholder"></div>
-          <!-- 机器人 ID -->
-          <div class="robot-id-badge">{{ robotId % 100 }}</div>
-        </div>
-        <!-- 等级指示器 (叠加在左上角) -->
-        <div class="level-overlay">
-          <RobotLevelDisplay :current-level="robotLevel" />
-        </div>
-      </div>
-
-      <!-- 右侧：状态条 -->
-      <div class="bars-section">
-        <RobotHealthBar :current-health="robotHealth" :max-health="robotMaxHealth" />
-        <RobotPowerDisplay
-          :current-power="currentPower"
-          :max-power="robotMaxPower"
-          :current-buffer-energy="robotBufferEnergy"
-          :max-buffer-energy="robotMaxBufferEnergy"
-          :current-capacitor-energy="capacitorEnergy"
-          :max-capacitor-energy="maxCapacitorEnergy"
-          :has-capacitor="hasCapacitor"
+  <div class="robot-state-container">
+    <!-- 左侧：头像与等级 -->
+    <div class="avatar-section">
+      <div class="avatar-circle">
+        <!-- 机器人图片 -->
+        <img 
+          v-if="!imageLoadError"
+          :src="robotAvatarUrl" 
+          class="robot-avatar-img"
+          @error="handleImageError"
+          alt="Robot Avatar"
         />
+        <div v-else class="robot-img-placeholder"></div>
+        <!-- 机器人 ID (类型) -->
+        <div class="robot-id-badge">{{ robotId % 100 }}</div>
+      </div>
+      <!-- 等级指示器 (叠加在左上角) -->
+      <div class="level-overlay">
+        <RobotLevelDisplay :current-level="robotLevel" />
       </div>
     </div>
 
-    <!-- 底部：模块状态 -->
-    <RobotModuleStatus :module-status="robotModuleStatus" />
+    <!-- 右侧：信息区域 -->
+    <div class="info-section">
+      <!-- 上半部分：状态条 (血量、能量、功率) -->
+      <div class="bars-row">
+        <div class="health-power-group">
+          <RobotHealthBar :current-health="robotHealth" :max-health="robotMaxHealth" />
+          <RobotPowerDisplay
+            :current-power="currentPower"
+            :max-power="robotMaxPower"
+            :current-buffer-energy="robotBufferEnergy"
+            :max-buffer-energy="robotMaxBufferEnergy"
+            :current-chassis-energy="robotChassisEnergy"
+            :max-chassis-energy="robotMaxChassisEnergy"
+          />
+        </div>
+      </div>
+
+      <!-- 下半部分：模块状态 (紧凑版) -->
+      <div class="modules-row">
+        <RobotModuleStatus :module-status="robotModuleStatus" :compact="true" />
+      </div>
+    </div>
   </div>
 </template>
 
@@ -45,141 +56,241 @@ import RobotModuleStatus from './RobotStatus/RobotModuleStatus.vue'
 
 // ==================== Props ====================
 interface Props {
-  /** 机器人 ID（从 MQTT 数据获取） */
-  robotId?: number
+  /** 机器人名称（如 "红方1号英雄"） */
+  robotName?: string
+  /** 队伍 */
+  team?: 'red' | 'blue'
+  /** 是否启用模拟 */
+  enableSimulation?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  robotId: 1 // 默认红方1号英雄
+  robotName: '',
+  team: 'red',
+  enableSimulation: false
 })
 
 // ==================== MQTT Store ====================
 const mqttStore = useMqttDataStore()
 
+// ==================== 计算机器人 ID ====================
+/** 根据机器人名称获取 ID */
+const robotId = computed(() => {
+  // 优先使用 MQTT Store 中的 currentRobotId
+  if (mqttStore.currentRobotId > 0) {
+    return mqttStore.currentRobotId
+  }
+  // 如果没有设置，尝试从 props 构造
+  if (!props.robotName) return 1
+  
+  // 机器人类型映射
+  const typeMap: Record<string, number> = {
+    '英雄': 1, '工程': 2, '步兵': 3, '平衡步兵': 5, '无人机': 6, '哨兵': 7, '雷达站': 9
+  }
+  
+  // 尝试从名称中提取类型
+  for (const [typeName, typeId] of Object.entries(typeMap)) {
+    if (props.robotName.includes(typeName)) {
+      return props.team === 'blue' ? typeId + 100 : typeId
+    }
+  }
+  
+  return props.team === 'blue' ? 101 : 1
+})
+
 // ==================== 计算属性 - 从 MQTT Store 获取数据 ====================
 /** 当前机器人数据 */
 const currentRobot = computed(() => {
-  const team = props.robotId < 100 ? 'red' : 'blue'
+  const team = robotId.value < 100 ? 'red' : 'blue'
   const robotMap = team === 'red' ? mqttStore.redRobots : mqttStore.blueRobots
-  return robotMap.get(props.robotId) || null
+  return robotMap.get(robotId.value) || null
 })
 
-/** 血量 */
+/** 血量 - 来自 RobotDynamicStatus.currentHealth / RobotStaticStatus.maxHealth */
 const robotHealth = computed(() => currentRobot.value?.currentHealth ?? 0)
 const robotMaxHealth = computed(() => currentRobot.value?.maxHealth ?? 600)
 
-/** 等级 */
+/** 等级 - 来自 RobotStaticStatus.level */
 const robotLevel = computed(() => currentRobot.value?.level ?? 1)
 
-/** 功率 */
-const currentPower = ref(0) // 当前功率（暂时用ref，未来从MQTT获取）
-const robotMaxPower = computed(() => currentRobot.value?.maxPower ?? 45)
+/** 功率 - 来自 RobotStaticStatus.maxPower (实际功率待后续实现，暂时显示为0) */
+const currentPower = computed(() => 0) // TODO: 等待实际功率数据
+const robotMaxPower = computed(() => currentRobot.value?.maxPower ?? 120)
 
-/** 能量 */
+/** 缓冲能量 - 来自 RobotDynamicStatus.currentBufferEnergy / RobotStaticStatus.maxBufferEnergy */
 const robotBufferEnergy = computed(() => currentRobot.value?.currentBufferEnergy ?? 0)
 const robotMaxBufferEnergy = computed(() => currentRobot.value?.maxBufferEnergy ?? 60)
-const capacitorEnergy = ref(0) // 超电能量（暂时用ref，未来可能从自定义数据获取）
-const maxCapacitorEnergy = ref(200) // 超电最大值（根据机器人类型设定）
 
-/** 模块状态 */
+/** 底盘能量 - 来自 RobotDynamicStatus.currentChassisEnergy / RobotStaticStatus.maxChassisEnergy */
+const robotChassisEnergy = computed(() => currentRobot.value?.currentChassisEnergy ?? 0)
+const robotMaxChassisEnergy = computed(() => currentRobot.value?.maxChassisEnergy ?? 200)
+
+/** 模块状态 - 来自 RobotModuleStatus */
 const robotModuleStatus = computed(() => currentRobot.value?.moduleStatus ?? null)
 
-/** 是否有超级电容（根据机器人 ID 判断） */
-const hasCapacitor = computed(() => {
-  // 英雄(1/101)、步兵(3/4/103/104)、平衡步兵(5/105)、哨兵(7/107) 有超级电容
-  const id = props.robotId % 100
-  return [1, 3, 4, 5, 7].includes(id)
+/** 机器人头像 URL */
+const imageLoadError = ref(false)
+const robotAvatarUrl = computed(() => {
+  // 重置错误状态，以便尝试加载新图片
+  imageLoadError.value = false
+  
+  const id = robotId.value
+  const isRed = id < 100
+  const color = isRed ? 'red' : 'blue'
+  const typeId = id % 100
+  
+  let type = 'infantry'
+  if (typeId === 1) type = 'hero'
+  else if (typeId === 2) type = 'engineer'
+  else if ([3, 4, 5].includes(typeId)) type = 'infantry'
+  else if (typeId === 6) type = 'drone'
+  else if (typeId === 7) type = 'sentry'
+  else if (typeId === 9) type = 'radar'
+  
+  // 使用 app:// 协议访问 resources/robots_pic 目录
+  return `app://robots_pic/${color}_teammate_avatar_${type}.png`
 })
 
-// ==================== 监听机器人ID变化 ====================
+const handleImageError = () => {
+  console.warn(`[RobotStateManager] Failed to load avatar: ${robotAvatarUrl.value}`)
+  imageLoadError.value = true
+}
+
+// ==================== 监听机器人名称变化 ====================
 watch(
-  () => props.robotId,
-  (newId) => {
-    console.log('[RobotStateManager] 机器人ID切换:', newId)
-    // 重置本地状态
-    currentPower.value = 0
-    capacitorEnergy.value = 0
+  () => props.robotName,
+  (newName) => {
+    console.log('[RobotStateManager] 机器人名称切换:', newName, '-> ID:', robotId.value)
+    // 通知 MQTT Store 更新当前选中的机器人
+    if (newName) {
+      mqttStore.updateCurrentRobotType(newName)
+    }
   },
   { immediate: true }
 )
 
 // ==================== 生命周期 ====================
 onMounted(() => {
-  console.log('[RobotStateManager] 组件挂载, 机器人ID:', props.robotId)
+  console.log('[RobotStateManager] 组件挂载, 机器人:', props.robotName, 'ID:', robotId.value)
+  // 初始化时也要通知 MQTT Store
+  if (props.robotName) {
+    mqttStore.updateCurrentRobotType(props.robotName)
+  }
 })
 </script>
 
 <style scoped>
-.robot-state-manager {
-  width: 100%;
-  max-width: 500px; /* 限制最大宽度 */
-  font-family: 'Microsoft YaHei', sans-serif;
-}
-
-.robot-status-main {
+.robot-state-container {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 16px;
-  margin-bottom: 4px;
+  padding: 10px;
+  font-family: 'Microsoft YaHei', sans-serif;
+  width: fit-content;
 }
 
 .avatar-section {
   position: relative;
-  width: 80px;
-  height: 80px;
+  width: 84px;
+  height: 84px;
   flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .avatar-circle {
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  background: rgba(15, 23, 42, 0.8);
-  border: 2px solid #3b82f6;
-  box-shadow: 0 0 15px rgba(59, 130, 246, 0.4);
+  background: rgba(0, 0, 0, 0.8);
+  /* 无边框设计 - 仅保留微妙的发光效果 */
+  box-shadow: 
+    0 0 20px rgba(59, 130, 246, 0.2),
+    inset 0 0 30px rgba(0, 0, 0, 0.5);
   position: relative;
   overflow: hidden;
+}
+
+/* 底部渐变光晕 */
+.avatar-circle::before {
+  content: '';
+  position: absolute;
+  bottom: -20%;
+  left: -20%;
+  width: 140%;
+  height: 60%;
+  background: radial-gradient(ellipse at center bottom, rgba(59, 130, 246, 0.15) 0%, transparent 70%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.robot-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  /* 图片自带视觉效果，不需要额外处理 */
 }
 
 .robot-img-placeholder {
   width: 100%;
   height: 100%;
-  background: radial-gradient(circle at 30% 30%, #60a5fa, #1e3a8a);
-  opacity: 0.8;
+  background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.1), transparent);
 }
 
 .robot-id-badge {
   position: absolute;
-  bottom: 0;
+  bottom: -2px;
   left: 50%;
   transform: translateX(-50%);
-  background: rgba(0, 0, 0, 0.8);
-  color: #fff;
-  font-size: 20px;
+  background: rgba(0, 0, 0, 0.9);
+  color: #e2e8f0;
+  font-size: 18px;
   font-weight: bold;
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  border: 1px solid #fff;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.5);
-  font-family: 'Orbitron', monospace;
+  /* 无边框 - 仅使用阴影 */
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+  font-family: 'Orbitron', 'Arial', monospace;
+  z-index: 5;
 }
 
 .level-overlay {
   position: absolute;
-  top: -5px;
-  left: -5px;
+  top: -2px;
+  left: -2px;
   z-index: 10;
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5));
 }
 
-.bars-section {
+.info-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
   flex: 1;
+  min-width: 0; /* 防止 flex 子项溢出 */
+}
+
+.bars-row {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+}
+
+.health-power-group {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-width: 0; /* 防止 flex 子项溢出 */
+  width: 100%;
+  min-width: 280px;
+}
+
+.modules-row {
+  margin-top: 2px;
+  width: 100%;
 }
 </style>

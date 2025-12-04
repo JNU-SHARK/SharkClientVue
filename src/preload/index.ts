@@ -84,6 +84,9 @@ const api: RobotAPI = {
   getRobotConfigByName: (robotName: string) =>
     ipcRenderer.invoke('get-robot-config-by-name', robotName),
 
+  // --- 新增: 读取 YAML 配置文件 ---
+  readYamlConfig: (filename: string) => ipcRenderer.invoke('read-yaml-config', filename),
+
   // --- F11 快捷键控制 ---
   setF11Shortcut: (enabled: boolean) => ipcRenderer.send('set-f11-shortcut', enabled),
 

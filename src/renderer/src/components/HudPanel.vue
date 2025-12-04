@@ -33,6 +33,10 @@ const props = defineProps({
   hideTitleBar: {
     type: Boolean,
     default: false
+  },
+  transparent: {
+    type: Boolean,
+    default: false
   }
 })
 
@@ -41,7 +45,7 @@ const emit = defineEmits(['panel-context-menu'])
 const isCollapsed = ref(false)
 const isPinned = ref(false)
 const isTitleBarHidden = ref(props.hideTitleBar) // 根据 prop 初始化
-const isTransparent = ref(false) // 新增: 透明模式状态
+const isTransparent = ref(props.transparent) // 根据 prop 初始化透明模式
 const position = reactive({
   top: 'auto',
   left: 'auto',

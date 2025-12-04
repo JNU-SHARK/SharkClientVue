@@ -28,6 +28,10 @@ import HudContextMenu from '../components/HudContextMenu.vue'
 import ModuleStatus from '../components/ModuleStatus.vue'
 import DrawingLayer from '../components/DrawingLayer.vue'
 import PanelWidgetContainer from '../components/PanelWidgetContainer.vue'
+import MiniMap from '../components/Dashboard/MiniMap.vue'
+import MessageWindow from '../components/MessageWindow.vue'
+import ViewportFrame from '../components/ViewportFrame.vue'
+import RoboModeSettings from '../components/Dashboard/RoboModeSettings.vue'
 
 // 导入 Pinia Store
 import { useDashboardStore } from '../store'
@@ -300,6 +304,28 @@ function handleCommunicationStatusChange(connected: boolean): void {
 function handleRobotConfigLoaded(config: RobotConfigResult | null): void {
   currentRobotConfig.value = config
   console.log('[Dashboard] 机器人配置已加载:', config?.type)
+}
+
+/**
+ * 处理机器人选择变化
+ */
+function handleRobotChange(robotName: string): void {
+  selectedRobot.value = robotName
+  console.log('[Dashboard] 机器人选择已更新:', robotName)
+}
+
+/**
+ * 处理性能指令发送
+ */
+function handleSendPerformanceCommand(command: { shooter: number; chassis: number }): void {
+  console.log('[Dashboard] 发送性能指令:', command)
+  // 通过 MQTT 发送 RobotPerformanceSelectionCommand
+  if (window.api?.mqtt?.publish) {
+    window.api.mqtt.publish('robot/performance_selection_command', JSON.stringify({
+      shooter: command.shooter,
+      chassis: command.chassis
+    }))
+  }
 }
 
 // ==================== PerformanceOptimizer 事件处理 ====================
@@ -1730,7 +1756,9 @@ const componentMap = {
   VehicleAttitude,
   ModuleStatus,
   RobotStateManager,
-  PanelWidgetContainer
+  PanelWidgetContainer,
+  MiniMap,
+  ViewportFrame
 }
 
 const panelVisibility = reactive<Record<string, boolean>>({})
@@ -1739,7 +1767,8 @@ const panelVisibility = reactive<Record<string, boolean>>({})
 hudTemplatesStore.$subscribe((_mutation, state) => {
   Object.values(state.templates).forEach((template) => {
     if (panelVisibility[template.title] === undefined) {
-      panelVisibility[template.title] = true
+      // 使用 defaultVisible 配置，如果未定义则默认显示
+      panelVisibility[template.title] = template.options.defaultVisible !== false
     }
   })
 })
@@ -2150,6 +2179,8 @@ const handlePlaceGraphicTemplate = (payload: {
             height: template.size.height
           }"
           :resizable="template.options.resizable"
+          :hide-title-bar="template.options.hideTitleBar"
+          :transparent="template.options.transparent"
           @panel-context-menu="handlePanelContextMenu"
         >
           <!-- 判断是否为默认面板，默认面板使用原组件，自定义面板使用 PanelWidgetContainer -->
@@ -2221,6 +2252,9 @@ const handlePlaceGraphicTemplate = (payload: {
         @toggle-drawing-mode="handleToggleDrawingMode"
         @place-graphic-template="handlePlaceGraphicTemplate"
       />
+
+      <!-- 消息通知窗口 -->
+      <MessageWindow />
     </div>
     <!-- 结束 hud-layer -->
 
@@ -2670,41 +2704,27 @@ const handlePlaceGraphicTemplate = (payload: {
 
             <!-- 机器人标签页 -->
             <div v-show="activeTab === 'robot'" class="tab-panel">
-              <div class="panel-section">
-                <h4 class="section-title">
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                  >
-                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-                  </svg>
-                  机器人型号
-                </h4>
-                <CustomSelect
-                  v-model="selectedRobot"
-                  :options="robotOptions"
-                  placeholder="选择机器人类型..."
-                />
-                <div class="hint-text">
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                  >
-                    <circle cx="12" cy="12" r="10"></circle>
-                    <line x1="12" y1="16" x2="12" y2="12"></line>
-                    <line x1="12" y1="8" x2="12.01" y2="8"></line>
-                  </svg>
-                  选择的机器人类型将影响UI配色方案
-                </div>
+              <!-- 机器人模式设置组件 -->
+              <RoboModeSettings
+                v-model="selectedRobot"
+                :robot-options="robotOptions"
+                @robot-change="handleRobotChange"
+              />
+
+              <div class="hint-text" style="margin-top: 12px">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="12" y1="16" x2="12" y2="12"></line>
+                  <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                </svg>
+                选择的机器人类型将影响UI配色方案，性能模式仅英雄/步兵可用
               </div>
             </div>
 

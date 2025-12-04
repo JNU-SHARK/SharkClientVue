@@ -1,7 +1,7 @@
 <template>
-  <div class="health-bar-container">
-    <!-- 背景槽 -->
-    <div class="health-track">
+  <div class="health-bar-wrapper">
+    <!-- 梯形背景容器 -->
+    <div class="health-bar-container">
       <!-- 进度条 -->
       <div 
         class="health-fill"
@@ -11,9 +11,12 @@
           warning: healthPercent < 50 && healthPercent >= 30
         }"
       ></div>
+      
+      <!-- 装饰线 -->
+      <div class="health-deco-line"></div>
     </div>
     
-    <!-- 数值显示 (反向倾斜以保持直立) -->
+    <!-- 数值显示 (绝对定位，不倾斜) -->
     <div class="health-text">
       {{ currentHealth }} / {{ maxHealth }}
     </div>
@@ -40,54 +43,78 @@ const healthPercent = computed(() => {
 </script>
 
 <style scoped>
-.health-bar-container {
+.health-bar-wrapper {
   position: relative;
   width: 100%;
   height: 32px;
-  /* 整体倾斜 */
-  transform: skewX(-30deg);
-  background: rgba(15, 23, 42, 0.8); /* 深蓝背景 */
-  border: 1px solid rgba(56, 189, 248, 0.3); /* 浅蓝边框 */
-  box-shadow: 0 0 10px rgba(14, 165, 233, 0.2);
-  overflow: hidden;
+  display: flex;
+  align-items: center;
 }
 
-.health-track {
+.health-bar-container {
   width: 100%;
   height: 100%;
-  background: rgba(0, 0, 0, 0.3);
+  transform: skewX(-15deg);
+  background: rgba(0, 0, 0, 0.7);
+  /* 无边框设计 */
+  overflow: hidden;
+  position: relative;
+}
+
+/* 顶部高光线 */
+.health-bar-container::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(59, 130, 246, 0.5), transparent);
+  z-index: 2;
 }
 
 .health-fill {
   height: 100%;
-  background: linear-gradient(90deg, #0ea5e9, #22d3ee); /* 亮青色渐变 */
-  box-shadow: 0 0 15px rgba(34, 211, 238, 0.6);
+  background: linear-gradient(180deg, #3b82f6 0%, #1e3a8a 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
   transition: width 0.3s ease-out;
   position: relative;
 }
 
+/* 填充条右侧发光边缘 */
+.health-fill::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #60a5fa;
+  box-shadow: 0 0 10px #3b82f6, 0 0 20px #3b82f6;
+}
+
 /* 警告色 (黄色) */
 .health-fill.warning {
-  background: linear-gradient(90deg, #eab308, #facc15);
-  box-shadow: 0 0 15px rgba(250, 204, 21, 0.6);
+  background: linear-gradient(180deg, #f59e0b 0%, #b45309 100%);
+}
+
+.health-fill.warning::after {
+  background: #fbbf24;
+  box-shadow: 0 0 10px #f59e0b, 0 0 20px #f59e0b;
 }
 
 /* 危险色 (红色) */
 .health-fill.critical {
-  background: linear-gradient(90deg, #ef4444, #f87171);
-  box-shadow: 0 0 15px rgba(248, 113, 113, 0.6);
+  background: linear-gradient(180deg, #ef4444 0%, #991b1b 100%);
 }
 
-/* 装饰光效 */
-.health-fill::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 2px;
-  height: 100%;
-  background: rgba(255, 255, 255, 0.8);
-  box-shadow: 0 0 4px #fff;
+.health-fill.critical::after {
+  background: #f87171;
+  box-shadow: 0 0 10px #ef4444, 0 0 20px #ef4444;
+}
+
+.health-deco-line {
+  display: none; /* 隐藏装饰线 */
 }
 
 .health-text {
@@ -99,15 +126,14 @@ const healthPercent = computed(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  /* 反向倾斜文字 */
-  transform: skewX(30deg);
   
-  font-family: 'Arial', sans-serif;
-  font-weight: 800;
-  font-size: 18px;
+  font-family: 'Orbitron', 'Arial', sans-serif;
+  font-weight: 700;
+  font-size: 16px;
   color: #ffffff;
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.8);
-  letter-spacing: 1px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  letter-spacing: 2px;
   z-index: 10;
+  pointer-events: none;
 }
 </style>

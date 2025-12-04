@@ -101,6 +101,10 @@ export interface RobotAPI {
   getRobotConfigByName: (robotName: string) => Promise<RobotConfigResult | null>
   // --- 结束 ---
 
+  // --- 新增: 读取 YAML 配置文件 ---
+  readYamlConfig: (filename: string) => Promise<unknown>
+  // --- 结束 ---
+
   // --- HUD 模板管理 API ---
   hud: {
     getTemplates: () => Promise<Array<{ filename: string; content: string }>>
