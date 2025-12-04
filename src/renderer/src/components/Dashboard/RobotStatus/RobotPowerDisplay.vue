@@ -1,53 +1,26 @@
 <template>
-  <div class="status-row power-row">
-    <div class="status-icon">
-      <svg
-        width="18"
-        height="18"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-      >
-        <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path>
-      </svg>
+  <div class="power-display-wrapper">
+    <div class="power-bar-container">
+      <!-- 功率条背景 -->
+      <div class="power-track">
+        <div class="power-fill" :style="{ width: powerPercent + '%' }"></div>
+      </div>
+      
+      <!-- 数值显示 -->
+      <div class="power-text">
+        {{ currentPower.toFixed(1) }} W
+      </div>
     </div>
-    <div class="status-content">
-      <div class="status-header">
-        <span class="status-label">功率</span>
-        <span class="status-value power-value">
-          {{ currentPower }}W / {{ maxPower }}W
-        </span>
-      </div>
-      <div class="power-bar-container">
-        <div class="power-bar">
-          <div class="power-bar-inner">
-            <div class="power-segment vehicle-power" :style="{ width: powerPercent + '%' }"></div>
-          </div>
-        </div>
-        <div class="power-limit-marker"></div>
-      </div>
-
-      <!-- 能量条（缓冲+超电） -->
-      <div v-if="hasCapacitor || maxBufferEnergy > 0" class="capacitor-bars">
-        <!-- 缓冲能量条 -->
-        <div v-if="maxBufferEnergy > 0" class="cap-bar-row">
-          <span class="cap-bar-label buffer">缓冲</span>
-          <div class="cap-bar-track">
-            <div class="cap-bar-fill buffer" :style="{ width: bufferPercent + '%' }"></div>
-          </div>
-          <span class="cap-bar-value buffer">{{ Math.round(currentBufferEnergy) }}</span>
-        </div>
-
-        <!-- 超电能量条 -->
-        <div v-if="hasCapacitor" class="cap-bar-row">
-          <span class="cap-bar-label capacitor">超电</span>
-          <div class="cap-bar-track">
-            <div class="cap-bar-fill capacitor" :style="{ width: capacitorPercent + '%' }"></div>
-          </div>
-          <span class="cap-bar-value capacitor">{{ Math.round(currentCapacitorEnergy) }}</span>
-        </div>
-      </div>
+    
+    <!-- 缓冲能量条 (细条) -->
+    <div v-if="maxBufferEnergy > 0" class="buffer-bar-container">
+       <div class="buffer-track">
+         <div 
+           class="buffer-fill" 
+           :style="{ width: bufferPercent + '%' }"
+           :class="{ warning: bufferPercent < 20 }"
+         ></div>
+       </div>
     </div>
   </div>
 </template>
@@ -84,162 +57,78 @@ const bufferPercent = computed(() => {
   if (props.maxBufferEnergy === 0) return 0
   return Math.round((props.currentBufferEnergy / props.maxBufferEnergy) * 100)
 })
-
-const capacitorPercent = computed(() => {
-  if (props.maxCapacitorEnergy === 0) return 0
-  return Math.round((props.currentCapacitorEnergy / props.maxCapacitorEnergy) * 100)
-})
 </script>
 
 <style scoped>
-.status-row {
+.power-display-wrapper {
+  width: 100%;
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 10px 0;
-}
-
-.status-icon {
-  flex-shrink: 0;
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(139, 92, 246, 0.1);
-  border-radius: 8px;
-  color: #a78bfa;
-  margin-top: 2px;
-}
-
-.status-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.status-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 6px;
-}
-
-.status-label {
-  font-size: 13px;
-  color: #94a3b8;
-  font-weight: 500;
-}
-
-.status-value {
-  font-size: 13px;
-  font-weight: 600;
-  color: #10b981;
-  font-family: 'Orbitron', monospace;
+  flex-direction: column;
+  align-items: flex-end; /* 右对齐 */
+  gap: 2px;
 }
 
 .power-bar-container {
   position: relative;
-  margin-bottom: 8px;
-}
-
-.power-bar {
-  height: 6px;
-  background: rgba(148, 163, 184, 0.1);
-  border-radius: 3px;
-  overflow: visible;
-  position: relative;
-}
-
-.power-bar-inner {
-  height: 100%;
-  display: flex;
-  border-radius: 3px;
-  overflow: hidden;
-}
-
-.power-segment {
-  height: 100%;
-  transition: width 0.3s ease;
-}
-
-.vehicle-power {
-  background: linear-gradient(90deg, #10b981, #34d399);
-}
-
-.power-limit-marker {
-  position: absolute;
-  right: 0;
-  top: -2px;
-  height: calc(100% + 4px);
-  width: 2px;
-  background: rgba(239, 68, 68, 0.5);
-  border-radius: 1px;
-}
-
-.capacitor-bars {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 6px;
-}
-
-.cap-bar-row {
+  width: 80%; /* 比血条短一点 */
+  height: 16px;
+  transform: skewX(-30deg);
+  background: rgba(15, 23, 42, 0.6);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.3);
   display: flex;
   align-items: center;
-  gap: 6px;
 }
 
-.cap-bar-label {
-  font-size: 11px;
-  font-weight: 500;
-  width: 32px;
-  flex-shrink: 0;
-}
-
-.cap-bar-label.buffer {
-  color: #06b6d4;
-}
-
-.cap-bar-label.capacitor {
-  color: #f59e0b;
-}
-
-.cap-bar-track {
-  flex: 1;
-  height: 4px;
-  background: rgba(148, 163, 184, 0.1);
-  border-radius: 2px;
-  overflow: hidden;
-}
-
-.cap-bar-fill {
+.power-track {
+  width: 100%;
   height: 100%;
-  transition: width 0.3s ease;
-  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.2);
 }
 
-.cap-bar-fill.buffer {
-  background: linear-gradient(90deg, #06b6d4, #22d3ee);
+.power-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b, #fbbf24); /* 黄色代表功率 */
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.4);
+  transition: width 0.1s linear;
 }
 
-.cap-bar-fill.capacitor {
-  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+.power-text {
+  position: absolute;
+  right: -60px; /* 放在条的右边 */
+  top: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  transform: skewX(30deg); /* 反向倾斜 */
+  
+  font-family: 'Arial', sans-serif;
+  font-weight: 700;
+  font-size: 14px;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
 }
 
-.cap-bar-value {
-  font-size: 11px;
-  font-weight: 600;
-  width: 32px;
-  text-align: right;
-  flex-shrink: 0;
-  font-family: 'Orbitron', monospace;
+.buffer-bar-container {
+  width: 80%;
+  height: 4px;
+  transform: skewX(-30deg);
+  background: rgba(0, 0, 0, 0.4);
 }
 
-.cap-bar-value.buffer {
-  color: #22d3ee;
+.buffer-track {
+  width: 100%;
+  height: 100%;
 }
 
-.cap-bar-value.capacitor {
-  color: #fbbf24;
+.buffer-fill {
+  height: 100%;
+  background: #22d3ee; /* 青色缓冲 */
+  transition: width 0.1s linear;
+}
+
+.buffer-fill.warning {
+  background: #ef4444; /* 缓冲低时变红 */
+  box-shadow: 0 0 8px #ef4444;
 }
 </style>

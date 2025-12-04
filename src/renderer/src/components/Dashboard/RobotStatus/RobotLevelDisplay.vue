@@ -1,34 +1,21 @@
 <template>
-  <div class="status-row level-row">
-    <div class="status-icon">
-      <svg
-        width="18"
-        height="18"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
+  <div class="level-indicator" :title="`等级 ${currentLevel}`">
+    <div class="chevron-stack">
+      <!-- 堆叠显示 V 形图标，数量代表等级 -->
+      <svg 
+        v-for="i in Math.min(3, Math.max(1, currentLevel))" 
+        :key="i"
+        class="chevron-icon"
+        viewBox="0 0 24 24" 
+        fill="none" 
+        stroke="currentColor" 
+        stroke-width="4" 
+        stroke-linecap="round" 
+        stroke-linejoin="round"
+        :style="{ marginTop: i > 1 ? '-14px' : '0' }"
       >
-        <polygon
-          points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"
-        ></polygon>
+        <polyline points="4 9 12 17 20 9"></polyline>
       </svg>
-    </div>
-    <div class="status-content">
-      <div class="status-header level-header">
-        <span class="status-label">等级</span>
-        <div class="level-badges">
-          <span
-            v-for="i in maxLevel"
-            :key="i"
-            class="level-badge"
-            :class="{ active: i <= currentLevel }"
-            :title="`等级 ${i}`"
-          >
-            {{ i }}
-          </span>
-        </div>
-      </div>
     </div>
   </div>
 </template>
@@ -46,70 +33,31 @@ withDefaults(defineProps<Props>(), {
 </script>
 
 <style scoped>
-.status-row {
+.level-indicator {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 0;
-}
-
-.status-icon {
-  flex-shrink: 0;
+  justify-content: center;
   width: 32px;
   height: 32px;
+  background: rgba(0, 0, 0, 0.6);
+  border-radius: 50%;
+  border: 1px solid #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.4);
+}
+
+.chevron-stack {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: rgba(139, 92, 246, 0.1);
-  border-radius: 8px;
-  color: #a78bfa;
+  color: #f59e0b; /* 琥珀色/金色 */
 }
 
-.status-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.status-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.level-header {
-  margin-bottom: 0;
-}
-
-.status-label {
-  font-size: 13px;
-  color: #94a3b8;
-  font-weight: 500;
-}
-
-.level-badges {
-  display: flex;
-  gap: 6px;
-}
-
-.level-badge {
-  width: 24px;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-weight: 600;
-  border-radius: 4px;
-  background: rgba(148, 163, 184, 0.1);
-  color: #64748b;
-  cursor: default;
-  transition: all 0.2s ease;
-  font-family: 'Orbitron', monospace;
-}
-
-.level-badge.active {
-  background: linear-gradient(135deg, #a78bfa, #8b5cf6);
-  color: #ffffff;
-  box-shadow: 0 2px 8px rgba(139, 92, 246, 0.3);
+.chevron-icon {
+  width: 16px;
+  height: 16px;
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,0.8));
 }
 </style>
+
+

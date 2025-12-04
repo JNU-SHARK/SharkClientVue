@@ -1,42 +1,21 @@
 <template>
-  <div class="status-row health-row">
-    <div class="status-icon">
-      <svg
-        width="18"
-        height="18"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-      >
-        <path
-          d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
-        ></path>
-      </svg>
+  <div class="health-bar-container">
+    <!-- 背景槽 -->
+    <div class="health-track">
+      <!-- 进度条 -->
+      <div 
+        class="health-fill"
+        :style="{ width: healthPercent + '%' }"
+        :class="{
+          critical: healthPercent < 30,
+          warning: healthPercent < 50 && healthPercent >= 30
+        }"
+      ></div>
     </div>
-    <div class="status-content">
-      <div class="status-header">
-        <span class="status-label">血量</span>
-        <span
-          class="status-value"
-          :class="{
-            critical: healthPercent < 30,
-            warning: healthPercent < 50 && healthPercent >= 30
-          }"
-        >
-          {{ currentHealth }} / {{ maxHealth }}
-        </span>
-      </div>
-      <div class="progress-bar health-bar">
-        <div
-          class="progress-fill"
-          :class="{
-            critical: healthPercent < 30,
-            warning: healthPercent < 50 && healthPercent >= 30
-          }"
-          :style="{ width: healthPercent + '%' }"
-        ></div>
-      </div>
+    
+    <!-- 数值显示 (反向倾斜以保持直立) -->
+    <div class="health-text">
+      {{ currentHealth }} / {{ maxHealth }}
     </div>
   </div>
 </template>
@@ -56,83 +35,79 @@ const props = withDefaults(defineProps<Props>(), {
 
 const healthPercent = computed(() => {
   if (props.maxHealth === 0) return 0
-  return Math.round((props.currentHealth / props.maxHealth) * 100)
+  return Math.min(100, Math.max(0, Math.round((props.currentHealth / props.maxHealth) * 100)))
 })
 </script>
 
 <style scoped>
-.status-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 0;
-}
-
-.status-icon {
-  flex-shrink: 0;
-  width: 32px;
+.health-bar-container {
+  position: relative;
+  width: 100%;
   height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(139, 92, 246, 0.1);
-  border-radius: 8px;
-  color: #a78bfa;
-}
-
-.status-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.status-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 6px;
-}
-
-.status-label {
-  font-size: 13px;
-  color: #94a3b8;
-  font-weight: 500;
-}
-
-.status-value {
-  font-size: 13px;
-  font-weight: 600;
-  color: #10b981;
-  font-family: 'Orbitron', monospace;
-}
-
-.status-value.warning {
-  color: #f59e0b;
-}
-
-.status-value.critical {
-  color: #ef4444;
-}
-
-.progress-bar {
-  height: 6px;
-  background: rgba(148, 163, 184, 0.1);
-  border-radius: 3px;
+  /* 整体倾斜 */
+  transform: skewX(-30deg);
+  background: rgba(15, 23, 42, 0.8); /* 深蓝背景 */
+  border: 1px solid rgba(56, 189, 248, 0.3); /* 浅蓝边框 */
+  box-shadow: 0 0 10px rgba(14, 165, 233, 0.2);
   overflow: hidden;
+}
+
+.health-track {
+  width: 100%;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.health-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #0ea5e9, #22d3ee); /* 亮青色渐变 */
+  box-shadow: 0 0 15px rgba(34, 211, 238, 0.6);
+  transition: width 0.3s ease-out;
   position: relative;
 }
 
-.progress-fill {
-  height: 100%;
-  background: linear-gradient(90deg, #10b981, #34d399);
-  transition: width 0.3s ease;
-  border-radius: 3px;
+/* 警告色 (黄色) */
+.health-fill.warning {
+  background: linear-gradient(90deg, #eab308, #facc15);
+  box-shadow: 0 0 15px rgba(250, 204, 21, 0.6);
 }
 
-.progress-fill.warning {
-  background: linear-gradient(90deg, #f59e0b, #fbbf24);
-}
-
-.progress-fill.critical {
+/* 危险色 (红色) */
+.health-fill.critical {
   background: linear-gradient(90deg, #ef4444, #f87171);
+  box-shadow: 0 0 15px rgba(248, 113, 113, 0.6);
+}
+
+/* 装饰光效 */
+.health-fill::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 2px;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.8);
+  box-shadow: 0 0 4px #fff;
+}
+
+.health-text {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 反向倾斜文字 */
+  transform: skewX(30deg);
+  
+  font-family: 'Arial', sans-serif;
+  font-weight: 800;
+  font-size: 18px;
+  color: #ffffff;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.8);
+  letter-spacing: 1px;
+  z-index: 10;
 }
 </style>
