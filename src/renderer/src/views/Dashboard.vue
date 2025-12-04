@@ -299,7 +299,7 @@ function handleCommunicationStatusChange(connected: boolean): void {
  */
 function handleRobotConfigLoaded(config: RobotConfigResult | null): void {
   currentRobotConfig.value = config
-  console.log('[Dashboard] 机器人配置已加载:', config?.typeConfig?.name)
+  console.log('[Dashboard] 机器人配置已加载:', config?.type)
 }
 
 // ==================== PerformanceOptimizer 事件处理 ====================

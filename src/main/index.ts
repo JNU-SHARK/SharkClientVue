@@ -97,18 +97,9 @@ const robotTypes = yaml.load(
 ) as string[]
 
 // --- 新增: 读取机器人配置文件 ---
-interface RobotLevelConfig {
-  maxHealth: number
-  maxPower: number
-  bufferEnergy: number
-  capacitorMax: number
-}
-
+// --- 机器人配置类型 (简化版 - 只用于自定义数据协议路径) ---
 interface RobotTypeConfig {
-  name: string
-  maxLevel: number
-  hasCapacitor: boolean
-  levels: Record<number, RobotLevelConfig>
+  customDataProto?: string
 }
 
 interface RobotMapping {

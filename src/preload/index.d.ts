@@ -8,20 +8,9 @@ export interface RobotTelemetry {
   timestamp: number
 }
 
-// --- 机器人配置类型 ---
-export interface RobotLevelConfig {
-  maxHealth: number
-  maxPower: number
-  bufferEnergy: number
-  capacitorMax: number
-}
-
+// --- 机器人配置类型 (简化版 - 只用于自定义数据协议路径) ---
 export interface RobotTypeConfig {
-  name: string
-  maxLevel: number
-  hasCapacitor: boolean
   customDataProto?: string
-  levels: Record<number, RobotLevelConfig>
 }
 
 export interface RobotMapping {
