@@ -1,16 +1,22 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, provide } from 'vue'
 import TitleBar from './components/TitleBar.vue'
 import Dashboard from './views/Dashboard.vue'
 import Telemetry from './views/Telemetry.vue'
 import Settings from './views/Settings.vue'
 import CanCalculator from './views/CanCalculator.vue'
+import MapView3D from './views/MapView3D.vue'
+import CustomDataConfig from './views/CustomDataConfig.vue'
 import StatusBar from './components/StatusBar.vue'
+import { useDashboardStore } from './store'
+import { storeToRefs } from 'pinia'
 
-type Tab = 'Dashboard' | 'Telemetry' | 'Settings' | 'CanCalculator'
+type Tab = 'Dashboard' | 'Telemetry' | 'Settings' | 'CanCalculator' | 'MapView3D' | 'CustomData'
 const tabs: { id: Tab; label: string; icon: string }[] = [
   { id: 'Dashboard', label: '图传', icon: '🏁' },
   { id: 'Telemetry', label: '遥测', icon: '📡' },
+  { id: 'MapView3D', label: '3D视图', icon: '🗺️' },
+  { id: 'CustomData', label: '自定义数据', icon: '📦' },
   { id: 'CanCalculator', label: 'CAN 计算', icon: '🧮' },
   { id: 'Settings', label: '设置', icon: '⚙️' }
 ]
@@ -19,28 +25,61 @@ const current = ref<Tab>('Dashboard')
 const components = {
   Dashboard,
   Telemetry,
+  MapView3D,
+  CustomData: CustomDataConfig,
   Settings,
   CanCalculator
 }
 
-const robotStatus = ref({
-  aimAssist: true,
-  gyro: false,
-  deployed: true,
-  noAmmo: false,
-  overcharge: 1500
-})
+// 使用 Pinia store 管理状态
+const store = useDashboardStore()
+const { isDrawingMode } = storeToRefs(store)
 
 const isFullScreen = ref(true)
 let cleanupListener: (() => void) | null = null
 
-// 修改: 更新计算属性以包含 Telemetry 页面
-const isFullScreenContentActive = computed(() => ['Dashboard', 'Telemetry'].includes(current.value))
+// 修改: 更新计算属性以包含 Telemetry 和 MapView3D 页面
+const isFullScreenContentActive = computed(() =>
+  ['Dashboard', 'Telemetry', 'MapView3D'].includes(current.value)
+)
+
+// 监听 current tab 变化，更新 store 中的 showRemainingTime
+const updateShowRemainingTime = () => {
+  store.showRemainingTime = current.value === 'Dashboard'
+}
+
+// 提供给子组件的方法（保持向后兼容）
+const updateScore = (team: 'red' | 'blue', increment: number) => {
+  store.updateScore(team, increment)
+}
+
+const resetScore = () => {
+  store.resetScore()
+}
+
+// 更新机器人状态（供 Dashboard 调用）
+const updateRobotStatus = (updates: Record<string, unknown>) => {
+  store.updateRobotStatusFlags(updates)
+}
+
+// Provide methods to child components（保持向后兼容）
+provide('statusBarMethods', {
+  updateScore,
+  resetScore
+})
+
+// 提供机器人状态和更新方法给子组件（保持向后兼容，指向 store）
+provide(
+  'robotStatus',
+  computed(() => store.robotStatusFlags)
+)
+provide('updateRobotStatus', updateRobotStatus)
 
 onMounted(() => {
   cleanupListener = window.api.onMaximizedStateChanged((state) => {
     isFullScreen.value = state
   })
+  updateShowRemainingTime()
 })
 
 onUnmounted(() => {
@@ -51,12 +90,13 @@ onUnmounted(() => {
 
 function selectTab(t: Tab): void {
   current.value = t
+  updateShowRemainingTime()
 }
 </script>
 
 <template>
   <div id="app-root" :class="{ 'fullscreen-content-active': isFullScreenContentActive }">
-    <StatusBar :robot-status="robotStatus" />
+    <StatusBar v-show="!isDrawingMode" />
     <TitleBar v-if="!isFullScreen" />
     <div class="app-content-wrapper">
       <main :class="['content', { 'no-padding': isFullScreenContentActive }]">

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<HUDPanel id="robot-status">
+  <title>本车状态</title>
+  <description>显示机器人血量、弹药、电容等实时状态</description>
+  
+  <!-- 初始位置配置 -->
+  <position>
+    <bottom>26px</bottom>
+    <right>28px</right>
+  </position>
+  
+  <!-- 初始大小配置 -->
+  <size>
+    <width>320px</width>
+    <height>auto</height>
+    <minWidth>280px</minWidth>
+    <minHeight>200px</minHeight>
+    <maxWidth>450px</maxWidth>
+    <maxHeight>500px</maxHeight>
+  </size>
+  
+  <!-- 功能配置 -->
+  <options>
+    <resizable>true</resizable>
+    <defaultTeam>inherit</defaultTeam>
+  </options>
+  
+  <!-- 显示内容配置 -->
+  <content>
+    <component>RobotStateManager</component>
+    <props>
+      <enableSimulation>true</enableSimulation>
+    </props>
+  </content>
+</HUDPanel>

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<HUDPanel id="vehicle-attitude">
+  <title>车辆姿态</title>
+  <description>显示底盘和云台的实时姿态角度</description>
+  
+  <!-- 初始位置配置 -->
+  <position>
+    <bottom>26px</bottom>
+    <left>28px</left>
+  </position>
+  
+  <!-- 初始大小配置 -->
+  <size>
+    <width>180px</width>
+    <height>220px</height>
+    <minWidth>150px</minWidth>
+    <minHeight>180px</minHeight>
+    <maxWidth>300px</maxWidth>
+    <maxHeight>350px</maxHeight>
+  </size>
+  
+  <!-- 功能配置 -->
+  <options>
+    <resizable>true</resizable>
+    <defaultTeam>red</defaultTeam>
+  </options>
+  
+  <!-- 显示内容配置 -->
+  <content>
+    <component>VehicleAttitude</component>
+    <props>
+      <size>140</size>
+    </props>
+  </content>
+</HUDPanel>

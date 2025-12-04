@@ -22,7 +22,7 @@
 SharkClient 是一个为 RoboMaster 机器人比赛设计的自定义客户端应用，提供：
 
 - 🎥 **实时视频流**: 基于 WebRTC 的低延迟图传
-- 🤖 **AI 目标检测**: 集成 YOLOv12 实时识别装甲板和车辆
+- 🤖 **AI 目标检测**: 集成装甲板和车辆实时监测和血条绘制
 - 🎮 **战术 HUD**: 准星、弹道辅助、状态显示
 - ⚙️ **机器人控制**: IP 配置、串口通信、参数设置
 - 📊 **数据遥测**: 实时数据监控和日志记录
@@ -35,23 +35,48 @@ SharkClient 是一个为 RoboMaster 机器人比赛设计的自定义客户端�
 
 #### 🎬 Dashboard (主界面)
 
-- WebRTC P2P 视频流 (支持摄像头/视频文件)
-- **新**: 视频文件路径浏览选择器
+- UDP与MQTT协议（支持本地broker）实现
+- 视频文件路径浏览选择器
 - 实时目标检测覆盖层
-- **新**: 带颜色的模块状态徽章 (相机/检测/通信)
-- **新**: 检测服务状态实时显示
+- 带颜色的模块状态徽章 (相机/检测/通信)
+- 检测服务状态实时显示
 - 自定义准星和瞄准辅助
-- **新**: 准星预设保存/加载/删除
+- 准星预设保存/加载/删除
 - 枪口热量可视化
-- 弹道计算器
+- CAN负载计算器
+- **新**: HUD 动态模拟开关（节省 CPU）
+- **新**: 自定义 HUD 面板系统
+  - XML 模板配置的动态面板加载
+  - 面板的拖动、缩放、显示/隐藏
+  - 右键菜单管理（重命名、删除、切换显示）
+- **新**: 窗口内组件系统
+  - 可视化组件（数据条、环形图、数字、文本、状态指示器）
+  - 组件拖拽、调整尺寸、选中操作
+  - 组件右键菜单（切换样式、重命名、MQTT 绑定、删除）
+  - 动态/静态组件分类管理
+  - **MQTT 数据实时绑定**（400+ 数据点）
+  - **单位和计算公式配置**（仅数据条/环形图）
+  - **自动保存到 XML 配置文件**
+  - 网格吸附和精确放置（10px 网格）
+- **新**: 绘图层功能
+  - 自由绘制工具（线条、矩形、圆形、文本、橡皮擦）
+  - 绘图预设模板加载（基础/动态/固定组件）
+  - 图形组整体拖动和框选功能
+  - 配置保存/加载系统
+  - 键盘快捷键支持（ESC 取消选择、Delete 删除）
 
 #### 🔍 AI 目标检测
 
-- **服务器端**: Python FastAPI + YOLOv12 (支持 CUDA/CPU)
+- **服务器端**: Python FastAPI + ONNX Runtime (支持 TensorRT/CUDA/DirectML/CPU)
+- **通信方式**:
+  - HTTP REST API (兼容模式)
+  - **新**: Named Pipe 高性能通信 (延迟 < 1ms)
 - **客户端绘制**: Canvas 高性能渲染
 - **智能颜色**: 自动红蓝队伍识别
-- **实时性**: 5 FPS 检测频率 (可调)
-- **新**: 跨组件状态同步 - Settings 启动服务器后 Dashboard 实时更新状态
+- **实时性**: 30+ FPS 检测频率 (Named Pipe 模式)
+- **新**: 车辆跟踪血条 HUD - 十字准心 + 虚线连接 + 血量指示条
+- **新**: 车辆编号自动识别（依赖 ROI 内最高置信度装甲板）
+- 跨组件状态同步 - Settings 启动服务器后 Dashboard 实时更新状态
 
 #### ⚙️ Settings (设置)
 
@@ -111,13 +136,63 @@ npm run dev
 
 ### 快捷键
 
-| 按键  | 功能                      |
-| ----- | ------------------------- |
-| `P`   | 打开/关闭设置菜单         |
-| `C`   | 连接/断开视频流           |
-| `D`   | 开启/关闭目标检测         |
-| `E`   | 打开准星设置              |
-| `F11` | 全屏切换 (需在设置中启用) |
+| 按键       | 功能                             |
+| ---------- | -------------------------------- |
+| `P`        | 打开/关闭设置菜单                |
+| `C`        | 连接/断开视频流                  |
+| `D`        | 开启/关闭目标检测                |
+| `E`        | 打开准星设置                     |
+| `Ctrl+E`   | 进入/退出 HUD 编辑模式           |
+| `F11`      | 全屏切换 (需在设置中启用)        |
+| `ESC`      | 退出 HUD 编辑模式 / 取消绘图选择 |
+| `Delete`   | 删除选中的绘图元素或组           |
+
+### HUD 自定义功能
+
+#### 面板管理
+
+- **创建面板**: 在空白区域右键 → "增加自定义模块"
+- **重命名面板**: 在面板标题栏右键 → "重命名窗口"
+- **显示/隐藏**: 空白右键 → "显示/隐藏窗口" → 选择面板
+- **删除面板**: 在面板标题栏右键 → "删除此窗口"（系统内置窗口不可删除）
+
+#### 窗口内组件
+
+- **添加组件**: 在面板标题栏右键 → "增加模块组件" → 选择样式
+- **拖动组件**: 在 HUD 编辑模式下拖动组件调整位置
+- **调整尺寸**: 拖动组件右下角手柄调整大小
+- **组件菜单**: 选中组件后右键
+  - 修改样式（动态 ↔ 动态，静态 ↔ 静态）
+  - 重命名显示名称
+  - 绑定 MQTT 数据（仅动态组件）
+    - 选择数据源（400+ MQTT 数据点）
+    - 配置单位和公式（仅数据条/环形图）
+  - 删除组件
+- **组件类型**:
+  - 动态组件: 数据条、环形图、数字展示、状态指示器（支持 MQTT 绑定）
+  - 静态组件: 文本标签
+- **MQTT 数据绑定**:
+  - 支持游戏状态、机器人数据、全局单位状态等 400+ 数据点
+  - 自动更新组件标签为中文名称
+  - 实时数据刷新
+- **单位和公式配置**（数据条/环形图）:
+  - 显示单位：°C, m/s, %, 分 等
+  - 计算公式：JavaScript 表达式（如 `value * 100`）
+  - 数据流：MQTT → 公式 → 显示值 + 单位
+- **自动保存**: 退出编辑模式时自动保存所有配置到 XML 文件
+
+#### 绘图层功能
+
+- **进入绘图模式**: 空白右键 → "进入绘图模式"
+- **绘图工具**: 线条、矩形、圆形、文本、橡皮擦
+- **放置预设**: 空白右键 → "放置组件" → 选择类别（基础/动态/固定）
+- **组操作**:
+  - 点击组内元素选中整个组（橙色高亮）
+  - 拖动鼠标框选多个元素自动成组
+  - 整体拖动组调整位置
+  - `Delete` 键删除整个组
+  - `ESC` 键取消选择
+- **配置管理**: 保存/加载绘图配置
 
 ### 基本操作流程
 
@@ -146,7 +221,8 @@ npm run dev
 shark_client_vue/
 ├── src/
 │   ├── main/           # Electron 主进程
-│   │   └── index.ts    # 窗口管理、Python 子进程、IPC
+│   │   ├── index.ts    # 窗口管理、Python 子进程、IPC
+│   │   └── shm-bridge.ts # Named Pipe 通信桥接
 │   ├── preload/        # 预加载脚本 (contextBridge)
 │   │   ├── index.ts    # IPC API 暴露
 │   │   └── index.d.ts  # TypeScript 类型声明
@@ -160,11 +236,35 @@ shark_client_vue/
 │       │   ├── components/     # UI 组件
 │       │   │   ├── DetectionOverlay.vue # 检测框绘制
 │       │   │   ├── TitleBar.vue        # 自定义标题栏
+│       │   │   ├── HudPanel.vue        # HUD 面板容器
+│       │   │   ├── HudContextMenu.vue  # 右键菜单
+│       │   │   ├── DrawingLayer.vue    # 绘图层
+│       │   │   ├── PanelWidgetContainer.vue # 窗口内组件容器
+│       │   │   ├── WidgetContextMenu.vue    # 组件右键菜单
+│       │   │   ├── Shared/Styles/      # 可视化组件库
+│       │   │   │   ├── DataBar.vue     # 数据条（支持单/双模式）
+│       │   │   │   ├── DataRing.vue    # 环形图
+│       │   │   │   ├── DataNumber.vue  # 数字展示
+│       │   │   │   ├── DataText.vue    # 文本标签
+│       │   │   │   ├── StatusIndicator.vue       # 单状态指示灯
+│       │   │   │   └── MultiStatusIndicator.vue  # 多状态指示器
 │       │   │   └── ...
 │       │   └── store/          # 状态管理
+│       │       └── modules/
+│       │           ├── hud-templates.ts # HUD 模板管理
+│       │           ├── widget-styles.ts # 组件样式定义
+│       │           └── mqtt_data.ts     # MQTT 数据存储
 │       └── index.html
 ├── resources/          # 应用资源
 │   ├── RoboSelect.yaml # 机器人配置
+│   ├── HUDPanel/       # HUD 面板 XML 模板
+│   │   ├── VehicleAttitude.xml  # 车辆姿态
+│   │   ├── ModuleStatus.xml     # 模块状态
+│   │   └── RobotStatus.xml      # 本车状态
+│   ├── CustomElement/  # 绘图层预设模板
+│   │   ├── Basic/      # 基础组件
+│   │   ├── Dynamic/    # 动态组件
+│   │   └── Fix/        # 固定组件
 │   └── splash.html     # 启动画面
 ├── config/
 │   └── *.yaml          # 配置文件
@@ -186,12 +286,13 @@ shark_client_vue/
 - electron-builder (打包)
 - contextBridge (安全 IPC)
 
-**后端 (可选)**
+**后端 (SharkVisionLiteServer)**
 
-- Python FastAPI
-- YOLOv12 / Ultralytics
-- OpenCV
-- PyTorch
+- Python FastAPI + Uvicorn
+- ONNX Runtime (支持 TensorRT/CUDA/DirectML)
+- Ultralytics YOLO (模型训练)
+- OpenCV + NumPy
+- **新**: Named Pipe / Unix Socket 高性能通信
 
 ---
 
@@ -275,13 +376,17 @@ pip install -r requirements.txt
 
 ## 📚 文档
 
-| 文档                                                                 | 说明                   |
-| -------------------------------------------------------------------- | ---------------------- |
-| [QUICKSTART.md](./docs/QUICKSTART.md)                                | 快速上手目标检测功能   |
-| [DETECTION_INTEGRATION.md](./docs/DETECTION_INTEGRATION.md)          | 完整的检测系统集成指南 |
-| [STATUS_BADGE_GUIDE.md](./docs/STATUS_BADGE_GUIDE.md)                | 全局状态徽章使用指南   |
-| [PROJECT_STRUCTURE.md](./docs/PROJECT_STRUCTURE.md)                  | 项目结构详解           |
-| [.github/copilot-instructions.md](./.github/copilot-instructions.md) | AI 代码助手开发规范    |
+| 文档                                                                      | 说明                       |
+| ------------------------------------------------------------------------- | -------------------------- |
+| [QUICKSTART.md](./docs/QUICKSTART.md)                                     | 快速上手目标检测功能       |
+| [DETECTION_INTEGRATION.md](./docs/DETECTION_INTEGRATION.md)               | 完整的检测系统集成指南     |
+| [STATUS_BADGE_GUIDE.md](./docs/STATUS_BADGE_GUIDE.md)                     | 全局状态徽章使用指南       |
+| [PROJECT_STRUCTURE.md](./docs/PROJECT_STRUCTURE.md)                       | 项目结构详解               |
+| [PANEL_WIDGET_SYSTEM_GUIDE.md](./docs/PANEL_WIDGET_SYSTEM_GUIDE.md)       | HUD 面板和组件系统指南     |
+| [WIDGET_CONTEXT_MENU_GUIDE.md](./docs/WIDGET_CONTEXT_MENU_GUIDE.md)       | 组件右键菜单功能说明       |
+| [WIDGET_MQTT_CONFIG_GUIDE.md](./docs/WIDGET_MQTT_CONFIG_GUIDE.md)         | **MQTT 数据绑定和配置指南** |
+| [DRAWING_LAYER_GROUP_GUIDE.md](./docs/DRAWING_LAYER_GROUP_GUIDE.md)       | 绘图层组操作指南           |
+| [.github/copilot-instructions.md](./.github/copilot-instructions.md)      | AI 代码助手开发规范        |
 
 ---
 
@@ -341,6 +446,101 @@ car_detector:
 
 </details>
 
+<details>
+<summary><b>Q: 如何自定义 HUD 界面？</b></summary>
+
+**A**: SharkClient 提供了完整的 HUD 自定义系统：
+
+1. **面板管理**:
+   - 右键空白区域 → "增加自定义模块"创建新面板
+   - 右键面板标题栏可重命名、删除、隐藏
+   - 系统内置 3 个面板（车辆姿态、模块状态、本车状态）不可删除
+
+2. **窗口内组件**:
+   - 右键面板标题栏 → "增加模块组件"添加可视化组件
+   - 支持数据条、环形图、数字、文本等组件
+   - 组件可拖动、重命名、绑定 MQTT 数据
+
+3. **绘图层**:
+   - 右键空白区域 → "进入绘图模式"
+   - 使用绘图工具或加载预设模板
+   - 支持组选择和整体拖动
+
+详见 [HUD 面板系统指南](./docs/PANEL_WIDGET_SYSTEM_GUIDE.md)
+
+</details>
+
+<details>
+<summary><b>Q: 如何使用绘图层预设？</b></summary>
+
+**A**: 绘图层预设可以快速加载常用图形组合：
+
+1. 进入绘图模式（右键 → "进入绘图模式"）
+2. 右键空白区域 → "放置组件"
+3. 选择类别（基础/动态/固定）和具体模板
+4. 模板加载后自动成组（橙色高亮）
+5. 点击拖动整个组调整位置
+6. 使用框选功能组合多个图形
+
+详见 [绘图层组操作指南](./docs/DRAWING_LAYER_GROUP_GUIDE.md)
+
+</details>
+
+<details>
+<summary><b>Q: 如何配置组件的 MQTT 数据绑定？</b></summary>
+
+**A**: SharkClient 提供了完整的 MQTT 数据绑定系统：
+
+1. **绑定数据源**:
+   - 进入 HUD 编辑模式（`Ctrl+E`）
+   - 右键动态组件（数据条、环形图、数字、状态指示器）
+   - 选择"绑定 MQTT 数据" → "选择数据源"
+   - 从 400+ 数据点中选择（游戏状态、机器人数据等）
+   - 组件标签自动更新为中文名称
+
+2. **配置单位和公式**（仅数据条/环形图）:
+   - 右键组件 → "绑定 MQTT 数据" → "配置单位和公式"
+   - 设置显示单位（如 °C, m/s, %）
+   - 设置计算公式（如 `value * 100` 转百分比）
+   - 数据处理流程：MQTT → 公式 → 显示值 + 单位
+
+3. **自动保存**:
+   - 退出编辑模式（`Ctrl+E`）时自动保存所有配置
+   - 配置保存到 `resources/HUDPanel/*.xml` 文件
+   - 下次启动自动加载
+
+详见 [MQTT 数据绑定配置指南](./docs/WIDGET_MQTT_CONFIG_GUIDE.md)
+
+</details>
+
+<details>
+<summary><b>Q: 组件尺寸如何调整？</b></summary>
+
+**A**:
+
+1. 进入 HUD 编辑模式（`Ctrl+E`）
+2. 点击选中组件（蓝色边框高亮）
+3. 拖动右下角的调整手柄
+4. 支持网格吸附（10px 自动对齐）
+5. 最小尺寸：50×30px
+6. 退出编辑模式自动保存
+
+</details>
+
+<details>
+<summary><b>Q: MQTT 数据不更新怎么办？</b></summary>
+
+**A**:
+
+1. 检查 MQTT 连接状态（顶部状态栏）
+2. 确认数据绑定路径正确
+3. 在控制台（F12）查看错误信息
+4. 尝试重新绑定数据源
+5. 检查 MQTT broker 是否运行
+6. 重启应用重新加载配置
+
+</details>
+
 ---
 
 ## 📚 详细文档
@@ -383,7 +583,7 @@ car_detector:
 - [Electron](https://www.electronjs.org/) - 跨平台桌面应用框架
 - [Vue.js](https://vuejs.org/) - 渐进式 JavaScript 框架
 - [simple-peer](https://github.com/feross/simple-peer) - WebRTC 封装库
-- [Ultralytics YOLOv12](https://github.com/ultralytics/ultralytics) - 目标检测模型
+- [Ultralytics](https://github.com/ultralytics/ultralytics) - 目标检测模型
 - [FastAPI](https://fastapi.tiangolo.com/) - 现代 Python Web 框架
 
 ---
@@ -400,6 +600,6 @@ car_detector:
 
 **⭐ 如果这个项目对你有帮助，请给一个 Star！⭐**
 
-Made with ❤️ for RoboMaster Community
+Made with ❤️ for RoboMaster
 
 </div>

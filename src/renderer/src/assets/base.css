@@ -1,3 +1,64 @@
+/* ==================== 科技风格字体定义 - 本地字体 ==================== */
+
+/* Orbitron 字体 - 科幻风格（英文/数字） */
+@font-face {
+  font-family: 'Orbitron';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/Orbitron-Regular.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Orbitron';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./fonts/Orbitron-Bold.woff2') format('woff2');
+}
+
+/* Share Tech Mono 字体 - 等宽科技风格（英文/数字） */
+@font-face {
+  font-family: 'Share Tech Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/ShareTechMono-Regular.woff2') format('woff2');
+}
+
+/* 思源黑体 - 科技感中文字体 */
+@font-face {
+  font-family: 'Noto Sans SC';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/NotoSansSC-Regular.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Noto Sans SC';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('./fonts/NotoSansSC-Medium.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Noto Sans SC';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./fonts/NotoSansSC-Medium.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Noto Sans SC';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./fonts/NotoSansSC-Medium.woff2') format('woff2');
+}
+
 :root {
   --ev-c-white: #ffffff;
   --ev-c-white-soft: #f8f8f8;
@@ -21,6 +82,12 @@
   --ev-button-alt-hover-border: transparent;
   --ev-button-alt-hover-text: var(--ev-c-text-1);
   --ev-button-alt-hover-bg: var(--ev-c-gray-2);
+
+  /* 科技风格字体 - 用于状态栏和HUD */
+  --font-tech: 'Orbitron', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  --font-tech-display: 'Orbitron', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  --font-tech-mono: 'Share Tech Mono', 'Noto Sans SC', 'Consolas', monospace;
+  --font-tech-cn: 'Noto Sans SC', 'Microsoft YaHei', 'PingFang SC', sans-serif;
 }
 
 :root {
@@ -83,6 +150,9 @@ textarea {
   align-items: center;
   gap: 6px;
   white-space: nowrap;
+  font-family: var(--font-tech);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
 }
 
 /* 状态徽章前置指示灯 */

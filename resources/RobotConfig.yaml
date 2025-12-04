@@ -1,0 +1,168 @@
+# RoboMaster 机器人配置文件
+# 定义不同车辆类型的等级系统、功率限制、血量和超电配置
+
+# 车辆类型定义
+robotTypes:
+  # 英雄机器人 - 高血量、高火力
+  hero:
+    name: '英雄'
+    maxLevel: 3
+    hasCapacitor: true # 是否有超级电容
+    customDataProto: 'resources/CustomByteBlockConfigs/hero.proto' # 自定义数据协议
+    levels:
+      1:
+        maxHealth: 500
+        maxPower: 55 # 功率上限 (W)
+        bufferEnergy: 60 # 底盘缓冲能量 (J)
+        capacitorMax: 200 # 超电容量上限 (J)
+      2:
+        maxHealth: 600
+        maxPower: 60
+        bufferEnergy: 60
+        capacitorMax: 250
+      3:
+        maxHealth: 700
+        maxPower: 70
+        bufferEnergy: 60
+        capacitorMax: 300
+
+  # 步兵机器人 - 标准配置
+  infantry:
+    name: '步兵'
+    maxLevel: 3
+    hasCapacitor: true
+    customDataProto: 'resources/CustomByteBlockConfigs/infantry.proto' # 自定义数据协议
+    levels:
+      1:
+        maxHealth: 200
+        maxPower: 45
+        bufferEnergy: 60
+        capacitorMax: 150
+      2:
+        maxHealth: 300
+        maxPower: 50
+        bufferEnergy: 60
+        capacitorMax: 200
+      3:
+        maxHealth: 400
+        maxPower: 55
+        bufferEnergy: 60
+        capacitorMax: 250
+
+  # 哨兵机器人 - 自动防御
+  sentry:
+    name: '哨兵'
+    maxLevel: 3
+    hasCapacitor: true
+    customDataProto: 'resources/CustomByteBlockConfigs/sentry.proto' # 自定义数据协议
+    levels:
+      1:
+        maxHealth: 400
+        maxPower: 50
+        bufferEnergy: 250
+        capacitorMax: 200
+      2:
+        maxHealth: 500
+        maxPower: 60
+        bufferEnergy: 250
+        capacitorMax: 250
+      3:
+        maxHealth: 600
+        maxPower: 80
+        bufferEnergy: 250
+        capacitorMax: 300
+
+  # 工程机器人 - 无超电、特殊功能
+  engineer:
+    name: '工程'
+    maxLevel: 3
+    hasCapacitor: false # 工程无超级电容
+    customDataProto: 'resources/CustomByteBlockConfigs/engineer.proto' # 自定义数据协议
+    levels:
+      1:
+        maxHealth: 300
+        maxPower: 45
+        bufferEnergy: 60
+        capacitorMax: 0
+      2:
+        maxHealth: 350
+        maxPower: 50
+        bufferEnergy: 60
+        capacitorMax: 0
+      3:
+        maxHealth: 400
+        maxPower: 60
+        bufferEnergy: 60
+        capacitorMax: 0
+
+  # 无人机 - 空中单位、无超电
+  drone:
+    name: '无人机'
+    maxLevel: 2
+    hasCapacitor: false # 无人机无超级电容
+    customDataProto: 'resources/CustomByteBlockConfigs/drone.proto' # 自定义数据协议
+    levels:
+      1:
+        maxHealth: 100
+        maxPower: 30
+        bufferEnergy: 0 # 无人机无底盘缓冲
+        capacitorMax: 0
+      2:
+        maxHealth: 150
+        maxPower: 40
+        bufferEnergy: 0
+        capacitorMax: 0
+
+  # 平衡步兵 - 双轮平衡
+  balance:
+    name: '平衡步兵'
+    maxLevel: 3
+    hasCapacitor: true
+    customDataProto: 'resources/CustomByteBlockConfigs/balance.proto' # 自定义数据协议
+    levels:
+      1:
+        maxHealth: 200
+        maxPower: 100
+        bufferEnergy: 60
+        capacitorMax: 200
+      2:
+        maxHealth: 300
+        maxPower: 120
+        bufferEnergy: 60
+        capacitorMax: 250
+      3:
+        maxHealth: 400
+        maxPower: 150
+        bufferEnergy: 60
+        capacitorMax: 300
+
+  # 雷达站 - 观测单位
+  radar:
+    name: '雷达站'
+    maxLevel: 1
+    hasCapacitor: false
+    customDataProto: 'resources/CustomByteBlockConfigs/radar.proto' # 自定义数据协议
+    levels:
+      1:
+        maxHealth: 0 # 雷达站通常无血量概念
+        maxPower: 0
+        bufferEnergy: 0
+        capacitorMax: 0
+
+# 机器人选择列表（与 RoboSelect.yaml 关联）
+# 格式: 显示名称 -> 类型映射
+robotMappings:
+  '红方1号英雄': { type: 'hero', team: 'red', number: 1 }
+  '蓝方1号英雄': { type: 'hero', team: 'blue', number: 1 }
+  '红方3号步兵': { type: 'infantry', team: 'red', number: 3 }
+  '蓝方3号步兵': { type: 'infantry', team: 'blue', number: 3 }
+  '红方4号步兵': { type: 'infantry', team: 'red', number: 4 }
+  '蓝方4号步兵': { type: 'infantry', team: 'blue', number: 4 }
+  '红方2号工程': { type: 'engineer', team: 'red', number: 2 }
+  '蓝方2号工程': { type: 'engineer', team: 'blue', number: 2 }
+  '红方6号无人机': { type: 'drone', team: 'red', number: 6 }
+  '蓝方6号无人机': { type: 'drone', team: 'blue', number: 6 }
+  '红方7号哨兵': { type: 'sentry', team: 'red', number: 7 }
+  '蓝方7号哨兵': { type: 'sentry', team: 'blue', number: 7 }
+  '红方雷达站': { type: 'radar', team: 'red', number: 0 }
+  '蓝方雷达站': { type: 'radar', team: 'blue', number: 0 }

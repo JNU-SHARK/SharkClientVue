@@ -74,6 +74,38 @@ function writeSettings(data: Record<string, unknown>): void {
 
 机器人型号从 `resources/RoboSelect.yaml` 加载，通过 `window.api.getRobotTypes()` 暴露。
 
+### HUD 窗口配置持久化
+
+HUD 面板和组件配置保存在 `resources/HUDPanel/*.xml` 文件中：
+
+```xml
+<HUDPanel id="custom-panel-123">
+  <title>自定义窗口</title>
+  <!-- 面板位置、尺寸等 -->
+  
+  <widgets>
+    <widget 
+      id="widget-456" 
+      styleId="data-bar-basic"
+      x="50" y="50" 
+      width="200" height="50"
+      mqttBinding="gameStatus.redScore"
+      unit="分"
+      formula="value"
+    >
+      <props>
+        <label>红队分数</label>
+        <color>#ef4444</color>
+      </props>
+    </widget>
+  </widgets>
+</HUDPanel>
+```
+
+**自动保存机制**：
+- 页面加载时：`hudTemplatesStore.loadTemplates()` → 解析 XML → `containerRef.setWidgets()`
+- 退出编辑：`watch(isHudInteractive)` → `savePanelWidgets()` → 构建 XML → 保存文件
+
 ## 🔌 IPC 模式指南
 
 ### 新增 IPC 的标准流程
@@ -231,6 +263,91 @@ function handleKeyPress(e: KeyboardEvent) {
   if (e.key === 'c' || e.key === 'C') connectWebRTC()
   if (e.key === 'd' || e.key === 'D') toggleDetection()
   if (e.key === 'p' || e.key === 'P') isSettingsVisible.value = !isSettingsVisible.value
+}
+```
+
+## 🎮 HUD 组件系统
+
+### 组件架构
+
+```
+PanelWidgetContainer (容器)
+  ├── widgets: WidgetInstance[]  # 组件数组
+  ├── parseWidgetProps()         # 解析 props + MQTT 数据
+  ├── getMqttValue()             # 从 MQTT store 获取实时数据
+  └── 组件类型映射:
+      ├── DataBar (数据条)
+      ├── DataRing (环形图)
+      ├── DataNumber (数字)
+      ├── DataText (文本)
+      ├── StatusIndicator (单状态)
+      └── MultiStatusIndicator (多状态)
+```
+
+### WidgetInstance 接口
+
+```typescript
+interface WidgetInstance {
+  id: string                    // 唯一标识
+  styleId: string               // 样式 ID（关联 widget-styles.ts）
+  position: { x: number; y: number }
+  size: { width: number; height: number }
+  props: Record<string, unknown>  // 组件属性
+  zIndex: number
+  name?: string                 // 自定义名称
+  mqttBinding?: string          // MQTT 数据路径（如 'gameStatus.redScore'）
+  unit?: string                 // 显示单位（如 '°C', '%'）
+  formula?: string              // 计算公式（如 'value * 100'）
+}
+```
+
+### MQTT 数据绑定流程
+
+```typescript
+// 1. 用户选择 MQTT 数据源
+widget.mqttBinding = 'gameStatus.redScore'
+widget.props.label = '红队分数'  // 自动提取中文名称
+
+// 2. 实时数据处理（parseWidgetProps）
+const mqttValue = getMqttValue(widget.mqttBinding)  // 从 store 获取
+const func = new Function('value', `return ${widget.formula}`)  // 安全执行公式
+const processedValue = func(mqttValue)  // 应用公式
+parsed.value = processedValue
+parsed.label = `${parsed.label} (${widget.unit})`  // 添加单位
+
+// 3. 组件渲染
+<DataBar :value="parsed.value" :label="parsed.label" />
+```
+
+### 公式计算安全性
+
+**❌ 禁止使用 eval()**（违反 CSP）：
+```typescript
+eval(widget.formula.replace(/value/g, String(mqttValue)))  // CSP 错误
+```
+
+**✅ 使用 Function 构造器**：
+```typescript
+const func = new Function('value', `return ${widget.formula}`)
+processedValue = func(mqttValue)  // 符合 CSP 安全策略
+```
+
+### 网格吸附系统
+
+```typescript
+const gridSize = 10  // 网格大小
+const snapToGrid = true
+
+// 拖动吸附
+let newX = dragState.initialPos.x + dx
+if (snapToGrid) {
+  newX = Math.round(newX / gridSize) * gridSize
+}
+
+// 尺寸调整吸附
+let newWidth = resizeState.initialSize.width + dx
+if (snapToGrid) {
+  newWidth = Math.round(newWidth / gridSize) * gridSize
 }
 ```
 
