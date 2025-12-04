@@ -455,6 +455,8 @@ if (process.contextIsolated) {
         return Uint8Array.from(buf)
       }
     })
+    // Expose Buffer for crypto-shim compatibility
+    contextBridge.exposeInMainWorld('BufferPolyfill', Buffer)
   } catch (error) {
     console.error(error)
   }
@@ -470,4 +472,6 @@ if (process.contextIsolated) {
       return Uint8Array.from(buf)
     }
   }
+  // @ts-ignore - expose Buffer to renderer
+  window.BufferPolyfill = Buffer
 }

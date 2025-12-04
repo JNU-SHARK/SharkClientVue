@@ -12,6 +12,7 @@ type ExtendedWindow = Window &
   typeof globalThis & {
     secureRandom?: SecureRandomShim
     Buffer?: typeof Buffer
+    BufferPolyfill?: typeof Buffer
   }
 
 type MutableGlobal = typeof globalThis & {
@@ -27,10 +28,10 @@ console.log('[SHIM] window.secureRandom available?', !!extendedWindow.secureRand
 console.log('[SHIM] window.api available?', !!extendedWindow.api)
 
 const bridgeBuffer = (): void => {
-  const apiBuffer = extendedWindow.api?.Buffer
-  if (!globalObj.Buffer && apiBuffer) {
-    globalObj.Buffer = apiBuffer
-    console.log('[SHIM] Buffer set on global object')
+  const polyfillBuffer = extendedWindow.BufferPolyfill
+  if (!globalObj.Buffer && polyfillBuffer) {
+    globalObj.Buffer = polyfillBuffer
+    console.log('[SHIM] Buffer set on global object from BufferPolyfill')
   }
   if (!extendedWindow.Buffer && globalObj.Buffer) {
     extendedWindow.Buffer = globalObj.Buffer

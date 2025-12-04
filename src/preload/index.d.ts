@@ -444,5 +444,6 @@ declare global {
     electron: ElectronAPI
     api: RobotAPI
     secureRandom: { getRandomValues: (size: number) => Uint8Array }
+    BufferPolyfill?: typeof Buffer
   }
 }
