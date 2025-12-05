@@ -19,7 +19,6 @@ import PerformanceOptimizer from '../components/Dashboard/PerformanceOptimizer.v
 import ConfigPanels from '../components/Dashboard/ConfigPanels.vue'
 import DetectionOverlay from '../components/DetectionOverlay.vue'
 import CrosshairSettings, { type CrosshairConfig } from '../components/CrosshairSettings.vue'
-import CustomSelect, { type SelectOption } from '../components/CustomSelect.vue'
 import AmmoPurchaseMenu from '../components/AmmoPurchaseMenu.vue'
 import RemoteAmmoPurchaseMenu from '../components/RemoteAmmoPurchaseMenu.vue'
 import RoboControl from '../components/RoboControl.vue'
@@ -342,24 +341,6 @@ function handleRobotConfigLoaded(config: RobotConfigResult | null): void {
 function handleRobotChange(robotName: string): void {
   selectedRobot.value = robotName
   console.log('[Dashboard] 机器人选择已更新:', robotName)
-}
-
-/**
- * 处理性能指令发送
- */
-function handleSendPerformanceCommand(command: { shooter: number; chassis: number }): void {
-  console.log('[Dashboard] 发送性能指令:', command)
-  // 通过 MQTT 发送 RobotPerformanceSelectionCommand
-  if (window.api?.mqtt?.publish) {
-    window.api.mqtt.publish({
-      topic: 'RobotPerformanceSelectionCommand',
-      messageType: 'RobotPerformanceSelectionCommand',
-      payload: {
-        shooter: command.shooter,
-        chassis: command.chassis
-      }
-    })
-  }
 }
 
 // ==================== PerformanceOptimizer 事件处理 ====================
@@ -1707,7 +1688,7 @@ function handleReload(): void {
 // ==================== 下拉框选项 ====================
 // cameraOptions 已迁移到 VideoSourceManager 组件，父组件无需单独维护。
 
-const robotOptions = computed<SelectOption[]>(() => {
+const robotOptions = computed<Array<{ value: string; label: string }>>(() => {
   return robotTypes.value.map((robot) => ({
     label: robot,
     value: robot
@@ -3582,6 +3563,12 @@ const handlePlaceGraphicTemplate = (payload: {
 
 /* HUD 内的面板需要能接收事件 */
 .hud-layer.interactive :deep(.hud) {
+  pointer-events: auto;
+}
+
+/* 非编辑模式下，允许 Buff/判罚图标悬停提示 */
+.hud-layer :deep(.buff-icon),
+.hud-layer :deep(.penalty-icon) {
   pointer-events: auto;
 }
 

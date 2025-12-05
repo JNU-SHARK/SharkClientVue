@@ -444,8 +444,21 @@ export const useMqttDataStore = defineStore('mqttData', () => {
   /** 当前激活的 Buff 列表 */
   const activeBuffs = ref<Buff[]>([])
 
-  /** 判罚信息 */
-  const penaltyInfo = ref<PenaltyInfo | null>(null)
+  /** 判罚信息列表 - 支持多个判罚同时生效 */
+  const activePenalties = ref<Map<PenaltyType, PenaltyInfo & { startTime: number }>>(new Map())
+
+  /** 兼容旧 API - 返回第一个判罚 */
+  const penaltyInfo = computed<PenaltyInfo | null>(() => {
+    if (activePenalties.value.size === 0) return null
+    const first = activePenalties.value.values().next().value
+    return first
+      ? {
+          penaltyType: first.penaltyType,
+          penaltyEffectSec: first.penaltyEffectSec,
+          totalPenaltyNum: first.totalPenaltyNum
+        }
+      : null
+  })
 
   // ==================== 雷达和地图 ====================
 
@@ -829,36 +842,36 @@ export const useMqttDataStore = defineStore('mqttData', () => {
 
   /**
    * 更新判罚信息
-   * 自动启动倒计时，倒计时结束后清除判罚
+   * 支持多个判罚同时生效，按类型存储
    */
   function updatePenaltyInfo(penalty: PenaltyInfo): void {
-    // 清除之前的倒计时
-    if (penaltyCountdownTimer) {
-      clearInterval(penaltyCountdownTimer)
-      penaltyCountdownTimer = null
-    }
-
-    // 设置判罚信息（创建副本以便修改）
-    penaltyInfo.value = { ...penalty }
     console.log('[MQTT] 判罚:', PenaltyType[penalty.penaltyType], penalty)
 
-    // 如果有判罚效果时长，启动倒计时
-    if (penalty.penaltyEffectSec > 0) {
-      penaltyCountdownTimer = setInterval(() => {
-        if (penaltyInfo.value && penaltyInfo.value.penaltyEffectSec > 0) {
-          penaltyInfo.value = {
-            ...penaltyInfo.value,
-            penaltyEffectSec: penaltyInfo.value.penaltyEffectSec - 1
-          }
+    // 按类型存储判罚，更新或新增
+    activePenalties.value.set(penalty.penaltyType, {
+      ...penalty,
+      startTime: Date.now()
+    })
 
-          // 倒计时结束，清除判罚
-          if (penaltyInfo.value.penaltyEffectSec <= 0) {
-            console.log('[MQTT] 判罚倒计时结束，清除判罚')
-            penaltyInfo.value = null
-            if (penaltyCountdownTimer) {
-              clearInterval(penaltyCountdownTimer)
-              penaltyCountdownTimer = null
+    // 启动全局倒计时（如果还没启动）
+    if (!penaltyCountdownTimer) {
+      penaltyCountdownTimer = setInterval(() => {
+        let hasActive = false
+        activePenalties.value.forEach((p, type) => {
+          if (p.penaltyEffectSec > 0) {
+            p.penaltyEffectSec -= 1
+            hasActive = true
+            if (p.penaltyEffectSec <= 0) {
+              console.log('[MQTT] 判罚倒计时结束:', PenaltyType[type])
+              activePenalties.value.delete(type)
             }
+          }
+        })
+        // 如果没有活动判罚，停止定时器
+        if (!hasActive || activePenalties.value.size === 0) {
+          if (penaltyCountdownTimer) {
+            clearInterval(penaltyCountdownTimer)
+            penaltyCountdownTimer = null
           }
         }
       }, 1000)
@@ -1173,7 +1186,7 @@ export const useMqttDataStore = defineStore('mqttData', () => {
 
     // 清空其他数据
     activeBuffs.value = []
-    penaltyInfo.value = null
+    activePenalties.value.clear()
     radarDetections.value = []
     eventHistory.value = []
     messageHistory.value = []
@@ -1245,7 +1258,8 @@ export const useMqttDataStore = defineStore('mqttData', () => {
 
     // Buff 和判罚
     activeBuffs,
-    penaltyInfo,
+    activePenalties,
+    penaltyInfo, // 兼容旧 API
 
     // 雷达和地图
     radarDetections,

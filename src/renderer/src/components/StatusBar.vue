@@ -8,7 +8,7 @@ import { storeToRefs } from 'pinia'
 // 获取 store
 const store = useDashboardStore()
 const mqttStore = useMqttDataStore()
-const { robotStatusFlags, showRemainingTime } = storeToRefs(store)
+const { robotStatusFlags } = storeToRefs(store)
 
 // 从 MQTT 数据获取比分
 const score = computed(() => ({

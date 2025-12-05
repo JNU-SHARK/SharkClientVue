@@ -200,50 +200,32 @@ const activeBuffs = computed<BuffInfo[]>(() => {
 // ==================== 判罚数据 ====================
 const activePenalties = computed<PenaltyInfo[]>(() => {
   const penalties: PenaltyInfo[] = []
-  const penalty = mqttDataStore.penaltyInfo
 
-  // 从 penaltyInfo 获取卡片判罚（黄牌/红牌）
-  if (penalty && penalty.penaltyType && penalty.penaltyType <= 3) {
-    penalties.push({
-      type: penalty.penaltyType,
-      timestamp: Date.now(),
-      duration: penalty.penaltyEffectSec
-    })
-  }
-
-  // 检查超功率
-  if (penalty && penalty.penaltyType === 4) {
-    penalties.push({
-      type: 4,
-      timestamp: Date.now(),
-      duration: penalty.penaltyEffectSec
-    })
-  }
-
-  // 检查超热量（从 penaltyInfo 或机器人状态）
-  if (penalty && penalty.penaltyType === 5) {
-    penalties.push({
-      type: 5,
-      timestamp: Date.now(),
-      duration: penalty.penaltyEffectSec
-    })
-  } else if (currentRobot.value) {
-    const robot = currentRobot.value
-    if (robot.maxHeat > 0 && robot.currentHeat > robot.maxHeat) {
+  // 从 store 的 activePenalties Map 获取所有活跃判罚
+  const storePenalties = mqttDataStore.activePenalties
+  if (storePenalties && storePenalties.size > 0) {
+    storePenalties.forEach((penalty, penaltyType) => {
       penalties.push({
-        type: 5,
-        timestamp: Date.now()
+        type: penaltyType,
+        timestamp: penalty.startTime || Date.now(),
+        duration: penalty.penaltyEffectSec
       })
-    }
+    })
   }
 
-  // 检查超射速
-  if (penalty && penalty.penaltyType === 6) {
-    penalties.push({
-      type: 6, // 超射速
-      timestamp: Date.now(),
-      duration: penalty.penaltyEffectSec
-    })
+  // 额外检查：从当前机器人状态检查超热量（实时状态）
+  if (currentRobot.value) {
+    const robot = currentRobot.value
+    // 如果机器人热量超限且没有已存在的超热量判罚
+    if (robot.maxHeat > 0 && robot.currentHeat > robot.maxHeat) {
+      const hasHeatPenalty = penalties.some((p) => p.type === 5)
+      if (!hasHeatPenalty) {
+        penalties.push({
+          type: 5, // 超热量
+          timestamp: Date.now()
+        })
+      }
+    }
   }
 
   return penalties
@@ -780,8 +762,11 @@ defineExpose({
   opacity: 0;
   transform: translateX(10px);
 }
+</style>
 
-/* 悬停提示面板样式 */
+<!-- 非 scoped 样式 - 用于 Teleport 到 body 的元素 -->
+<style>
+/* 悬停提示面板样式 - 必须非 scoped 因为 Teleport 到 body */
 .status-tooltip {
   position: fixed;
   z-index: 10000;
@@ -796,7 +781,7 @@ defineExpose({
   pointer-events: none;
 }
 
-.tooltip-header {
+.status-tooltip .tooltip-header {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -805,30 +790,30 @@ defineExpose({
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-.tooltip-icon {
+.status-tooltip .tooltip-icon {
   font-size: 18px;
 }
 
-.tooltip-name {
+.status-tooltip .tooltip-name {
   font-size: 13px;
   font-weight: 600;
   color: #e2e8f0;
 }
 
-.tooltip-effect {
+.status-tooltip .tooltip-effect {
   font-size: 11px;
   color: #94a3b8;
   line-height: 1.5;
   margin-bottom: 4px;
 }
 
-.tooltip-duration {
+.status-tooltip .tooltip-duration {
   font-size: 10px;
   color: #60a5fa;
   font-weight: 500;
 }
 
-/* 悬停提示动画 */
+/* 悬停提示动画 - 非 scoped */
 .tooltip-fade-enter-active {
   transition: all 0.15s ease-out;
 }
