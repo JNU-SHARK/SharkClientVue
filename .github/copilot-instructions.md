@@ -82,12 +82,12 @@ HUD 面板和组件配置保存在 `resources/HUDPanel/*.xml` 文件中：
 <HUDPanel id="custom-panel-123">
   <title>自定义窗口</title>
   <!-- 面板位置、尺寸等 -->
-  
+
   <widgets>
-    <widget 
-      id="widget-456" 
+    <widget
+      id="widget-456"
       styleId="data-bar-basic"
-      x="50" y="50" 
+      x="50" y="50"
       width="200" height="50"
       mqttBinding="gameStatus.redScore"
       unit="分"
@@ -103,6 +103,7 @@ HUD 面板和组件配置保存在 `resources/HUDPanel/*.xml` 文件中：
 ```
 
 **自动保存机制**：
+
 - 页面加载时：`hudTemplatesStore.loadTemplates()` → 解析 XML → `containerRef.setWidgets()`
 - 退出编辑：`watch(isHudInteractive)` → `savePanelWidgets()` → 构建 XML → 保存文件
 
@@ -288,16 +289,16 @@ PanelWidgetContainer (容器)
 
 ```typescript
 interface WidgetInstance {
-  id: string                    // 唯一标识
-  styleId: string               // 样式 ID（关联 widget-styles.ts）
+  id: string // 唯一标识
+  styleId: string // 样式 ID（关联 widget-styles.ts）
   position: { x: number; y: number }
   size: { width: number; height: number }
-  props: Record<string, unknown>  // 组件属性
+  props: Record<string, unknown> // 组件属性
   zIndex: number
-  name?: string                 // 自定义名称
-  mqttBinding?: string          // MQTT 数据路径（如 'gameStatus.redScore'）
-  unit?: string                 // 显示单位（如 '°C', '%'）
-  formula?: string              // 计算公式（如 'value * 100'）
+  name?: string // 自定义名称
+  mqttBinding?: string // MQTT 数据路径（如 'gameStatus.redScore'）
+  unit?: string // 显示单位（如 '°C', '%'）
+  formula?: string // 计算公式（如 'value * 100'）
 }
 ```
 
@@ -322,20 +323,22 @@ parsed.label = `${parsed.label} (${widget.unit})`  // 添加单位
 ### 公式计算安全性
 
 **❌ 禁止使用 eval()**（违反 CSP）：
+
 ```typescript
-eval(widget.formula.replace(/value/g, String(mqttValue)))  // CSP 错误
+eval(widget.formula.replace(/value/g, String(mqttValue))) // CSP 错误
 ```
 
 **✅ 使用 Function 构造器**：
+
 ```typescript
 const func = new Function('value', `return ${widget.formula}`)
-processedValue = func(mqttValue)  // 符合 CSP 安全策略
+processedValue = func(mqttValue) // 符合 CSP 安全策略
 ```
 
 ### 网格吸附系统
 
 ```typescript
-const gridSize = 10  // 网格大小
+const gridSize = 10 // 网格大小
 const snapToGrid = true
 
 // 拖动吸附

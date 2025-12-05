@@ -127,14 +127,14 @@ export class AmmoPhysicsWorld {
     // 应用空气动力学阻力到抛射物
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const proj = this.projectiles[i]
-      
+
       // 获取当前速度
       const velocity = proj.body.getLinearVelocity()
       const v = new THREE.Vector3(velocity.x(), velocity.y(), velocity.z())
-      
+
       // 计算阻力（使用保存的弹丸属性）
       const dragForce = calculateAerodynamicForce(v, proj.properties)
-      
+
       // 应用阻力 (中心力)
       const ammoForce = new this.AmmoLib.btVector3(dragForce.x, dragForce.y, dragForce.z)
       proj.body.applyCentralForce(ammoForce)
@@ -149,9 +149,9 @@ export class AmmoPhysicsWorld {
         }
         // 从数组移除
         this.projectiles.splice(i, 1)
-        
+
         // 从 objects 数组移除
-        const objIndex = this.objects.findIndex(o => o.mesh === proj.mesh)
+        const objIndex = this.objects.findIndex((o) => o.mesh === proj.mesh)
         if (objIndex !== -1) {
           this.objects.splice(objIndex, 1)
         }
@@ -172,13 +172,18 @@ export class AmmoPhysicsWorld {
         // 所以网格也需要相对于刚体原点向上移动 0.1m
         if (obj.vehicle) {
           const bodyPos = new THREE.Vector3(origin.x(), origin.y(), origin.z())
-          const bodyQuat = new THREE.Quaternion(rotation.x(), rotation.y(), rotation.z(), rotation.w())
-          
+          const bodyQuat = new THREE.Quaternion(
+            rotation.x(),
+            rotation.y(),
+            rotation.z(),
+            rotation.w()
+          )
+
           // 计算偏移后的位置: BodyPos + Rotation * Offset
           const offset = new THREE.Vector3(0, 0.1, 0)
           offset.applyQuaternion(bodyQuat)
           const meshPos = bodyPos.add(offset)
-          
+
           obj.mesh.position.copy(meshPos)
           obj.mesh.quaternion.copy(bodyQuat)
         } else {
@@ -374,7 +379,7 @@ export class AmmoPhysicsWorld {
     const wheelAxisHeight = -chassisHeight / 2 + wheelRadius
     // 修正：视觉模型 Front 是 -Z，所以前轮 Z 坐标应该是负的
     const wheelAxisPositionsFront = -(chassisLength / 2 - wheelRadius)
-    const wheelAxisPositionsBack = (chassisLength / 2 - wheelRadius)
+    const wheelAxisPositionsBack = chassisLength / 2 - wheelRadius
 
     const wheelDirectionCS0 = new this.AmmoLib.btVector3(0, -1, 0)
     const wheelAxleCS = new this.AmmoLib.btVector3(-1, 0, 0)
@@ -596,7 +601,7 @@ export class AmmoPhysicsWorld {
 
     // 设置初始速度
     body.setLinearVelocity(new this.AmmoLib.btVector3(velocity.x, velocity.y, velocity.z))
-    
+
     // 启用 CCD (连续碰撞检测) 防止高速穿透
     body.setCcdMotionThreshold(radius)
     body.setCcdSweptSphereRadius(radius * 0.5)
@@ -606,7 +611,7 @@ export class AmmoPhysicsWorld {
     // 保存弹丸属性用于空气阻力计算
     const projectile = { body, mesh, creationTime: Date.now(), properties }
     this.projectiles.push(projectile)
-    
+
     // 添加到 objects 以便 update 中同步位置
     this.objects.push({ mesh, body })
   }
@@ -670,14 +675,14 @@ export class AmmoPhysicsWorld {
     // 注意：RobotManager 中 Forward 是 (0,0,1) 且 Front 是 -Z，所以 W 键对应 input.forward = 1
     // 如果 input.forward = 1，我们希望向 -Z 移动 (Visual Front)
     // 所以 Local Force Z = -input.forward
-    
+
     // Strafe: input.strafe = 1 (Left/A). 我们希望向 -X 移动 (Visual Left)
     // 所以 Local Force X = -input.strafe
     // Wait, RobotManager: A -> strafe += 1. D -> strafe -= 1.
     // So A is +1. D is -1.
     // If A (Left) is pressed, strafe is +1. We want to move Left (-X).
     // So Force X = -strafe.
-    
+
     const localForce = new THREE.Vector3(
       -input.strafe * actualForce, // X: Left/Right
       0,
@@ -695,18 +700,18 @@ export class AmmoPhysicsWorld {
     // Turn: input.turn = 1 (Left/Q). We want +Y rotation.
     const torqueMagnitude = (turnSensitivity / 100) * actualForce * 0.5 // 调整扭矩系数
     const torqueY = input.turn * torqueMagnitude
-    
+
     const ammoTorque = new this.AmmoLib.btVector3(0, torqueY, 0)
     body.applyTorque(ammoTorque)
 
     // 4. 更新车轮制动 (防止滑动太远，模拟电机阻力)
     // 如果没有输入，应用刹车
     const isMoving = input.forward !== 0 || input.strafe !== 0 || input.turn !== 0
-    
+
     if (isMoving) {
       // 运动中：使用正常阻尼
       body.setDamping(linearDamping, angularDamping)
-      
+
       // 释放刹车
       for (let i = 0; i < vehicle.getNumWheels(); i++) {
         vehicle.setBrake(0, i)
@@ -717,7 +722,7 @@ export class AmmoPhysicsWorld {
       // 检查当前速度
       const velocity = body.getLinearVelocity()
       const speed = velocity.length()
-      
+
       if (speed < 0.1) {
         // 速度极低，锁死车轮防止溜坡
         body.setDamping(linearDamping, angularDamping) // 恢复正常阻尼

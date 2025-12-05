@@ -16,7 +16,10 @@ resources/VehiclePhysics/
 ### 1. 加载配置
 
 ```typescript
-import { loadVehiclePhysicsConfig, convertToPhysicsParams } from '@renderer/utils/vehicle-physics-loader'
+import {
+  loadVehiclePhysicsConfig,
+  convertToPhysicsParams
+} from '@renderer/utils/vehicle-physics-loader'
 
 // 加载步兵配置
 const infantryConfig = await loadVehiclePhysicsConfig('infantry')
@@ -40,9 +43,9 @@ const params = convertToPhysicsParams(config)
 ammoWorld.createVehicle(
   robotMesh,
   position,
-  params.vehicleMass,  // 使用配置的质量
+  params.vehicleMass, // 使用配置的质量
   robotId,
-  params               // 传递所有参数
+  params // 传递所有参数
 )
 ```
 
@@ -75,7 +78,10 @@ const configs = await listVehiclePhysicsConfigs()
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { listVehiclePhysicsConfigs, loadVehiclePhysicsConfig } from '@renderer/utils/vehicle-physics-loader'
+import {
+  listVehiclePhysicsConfigs,
+  loadVehiclePhysicsConfig
+} from '@renderer/utils/vehicle-physics-loader'
 
 const vehicleConfigs = ref<Array<{ id: string; name: string }>>([])
 const selectedVehicleType = ref('infantry')
@@ -104,7 +110,7 @@ async function onVehicleChange(vehicleId: string) {
     <chassisSize width="0.45" height="0.15" length="0.6"/> <!-- m -->
     <description>标准步兵机器人，平衡型配置</description>
   </Base>
-  
+
   <!-- 电机参数 -->
   <Motor>
     <power>120</power> <!-- W -->
@@ -112,7 +118,7 @@ async function onVehicleChange(vehicleId: string) {
     <maxRPM>6000</maxRPM>
     <powerPercent>50</powerPercent> <!-- 默认功率限制 -->
   </Motor>
-  
+
   <!-- 悬挂系统 -->
   <Suspension>
     <stiffness>20.0</stiffness>
@@ -121,26 +127,26 @@ async function onVehicleChange(vehicleId: string) {
     <restLength>0.1</restLength> <!-- m -->
     <maxTravel>0.05</maxTravel> <!-- m -->
   </Suspension>
-  
+
   <!-- 轮胎参数 -->
   <Wheels>
     <radius>0.06</radius> <!-- m -->
     <friction>1000.0</friction>
     <rollInfluence>0.1</rollInfluence>
   </Wheels>
-  
+
   <!-- 运动阻尼 -->
   <Damping>
     <linear>0.2</linear>
     <angular>0.5</angular>
   </Damping>
-  
+
   <!-- 控制参数 -->
   <Control>
     <turnSensitivity>50</turnSensitivity>
     <maxSpeed>3.0</maxSpeed> <!-- m/s -->
   </Control>
-  
+
   <!-- 云台限制 -->
   <Gimbal>
     <yawMin>-180</yawMin> <!-- 度 -->
@@ -158,22 +164,23 @@ async function onVehicleChange(vehicleId: string) {
 
 ### 基础属性（Base）
 
-| 参数 | 类型 | 说明 |
-|------|------|------|
-| mass | number | 车辆总质量（kg） |
-| chassisSize | 属性 | width/height/length 底盘尺寸（m） |
-| description | string | 配置描述 |
+| 参数        | 类型   | 说明                              |
+| ----------- | ------ | --------------------------------- |
+| mass        | number | 车辆总质量（kg）                  |
+| chassisSize | 属性   | width/height/length 底盘尺寸（m） |
+| description | string | 配置描述                          |
 
 ### 电机参数（Motor）
 
-| 参数 | 类型 | 单位 | 说明 |
-|------|------|------|------|
-| power | number | W | 额定功率，影响最高速度 |
-| torque | number | Nm | 额定扭矩，影响起步加速 |
-| maxRPM | number | RPM | 最大转速 |
-| powerPercent | number | % | 默认功率限制 |
+| 参数         | 类型   | 单位 | 说明                   |
+| ------------ | ------ | ---- | ---------------------- |
+| power        | number | W    | 额定功率，影响最高速度 |
+| torque       | number | Nm   | 额定扭矩，影响起步加速 |
+| maxRPM       | number | RPM  | 最大转速               |
+| powerPercent | number | %    | 默认功率限制           |
 
 **驱动力计算**：
+
 ```
 baseTorqueForce = torque × 200
 powerBasedForce = power × 2
@@ -183,44 +190,44 @@ maxEngineForce = (baseTorqueForce + powerBasedForce) × (powerPercent/100) × ma
 
 ### 悬挂系统（Suspension）
 
-| 参数 | 类型 | 单位 | 说明 |
-|------|------|------|------|
-| stiffness | number | - | 弹簧刚度（5-50） |
-| damping | number | - | 阻尼系数（0.5-5.0） |
-| compression | number | - | 压缩阻尼（1.0-10.0） |
-| restLength | number | m | 自然长度 |
-| maxTravel | number | m | 最大行程 |
+| 参数        | 类型   | 单位 | 说明                 |
+| ----------- | ------ | ---- | -------------------- |
+| stiffness   | number | -    | 弹簧刚度（5-50）     |
+| damping     | number | -    | 阻尼系数（0.5-5.0）  |
+| compression | number | -    | 压缩阻尼（1.0-10.0） |
+| restLength  | number | m    | 自然长度             |
+| maxTravel   | number | m    | 最大行程             |
 
 ### 轮胎参数（Wheels）
 
-| 参数 | 类型 | 单位 | 说明 |
-|------|------|------|------|
-| radius | number | m | 轮子半径 |
-| friction | number | - | 摩擦系数（100-2000） |
-| rollInfluence | number | - | 侧翻影响（0.0-1.0） |
+| 参数          | 类型   | 单位 | 说明                 |
+| ------------- | ------ | ---- | -------------------- |
+| radius        | number | m    | 轮子半径             |
+| friction      | number | -    | 摩擦系数（100-2000） |
+| rollInfluence | number | -    | 侧翻影响（0.0-1.0）  |
 
 ### 运动阻尼（Damping）
 
-| 参数 | 类型 | 说明 |
-|------|------|------|
-| linear | number | 线性阻尼（0.0-1.0） |
-| angular | number | 角阻尼（0.0-2.0） |
+| 参数    | 类型   | 说明                |
+| ------- | ------ | ------------------- |
+| linear  | number | 线性阻尼（0.0-1.0） |
+| angular | number | 角阻尼（0.0-2.0）   |
 
 ### 控制参数（Control）
 
-| 参数 | 类型 | 单位 | 说明 |
-|------|------|------|------|
-| turnSensitivity | number | % | 转向灵敏度（10-100） |
-| maxSpeed | number | m/s | 最大速度 |
+| 参数            | 类型   | 单位 | 说明                 |
+| --------------- | ------ | ---- | -------------------- |
+| turnSensitivity | number | %    | 转向灵敏度（10-100） |
+| maxSpeed        | number | m/s  | 最大速度             |
 
 ### 云台限制（Gimbal）
 
-| 参数 | 类型 | 单位 | 说明 |
-|------|------|------|------|
-| yawMin/yawMax | number | 度 | Yaw 轴旋转范围 |
-| pitchMin/pitchMax | number | 度 | Pitch 轴旋转范围 |
-| rollMin/rollMax | number | 度 | Roll 轴旋转范围 |
-| mouseSensitivity | number | rad/px | 鼠标控制灵敏度 |
+| 参数              | 类型   | 单位   | 说明             |
+| ----------------- | ------ | ------ | ---------------- |
+| yawMin/yawMax     | number | 度     | Yaw 轴旋转范围   |
+| pitchMin/pitchMax | number | 度     | Pitch 轴旋转范围 |
+| rollMin/rollMax   | number | 度     | Roll 轴旋转范围  |
+| mouseSensitivity  | number | rad/px | 鼠标控制灵敏度   |
 
 ## 🚀 高级用法
 
@@ -234,14 +241,14 @@ async function switchVehicle(newVehicleId: string) {
   // 1. 加载新配置
   const config = await loadVehiclePhysicsConfig(newVehicleId)
   const params = convertToPhysicsParams(config)
-  
+
   // 2. 销毁当前车辆
   ammoWorld.removeVehicle(currentRobotId)
-  
+
   // 3. 创建新车辆
   const robot = robotManager.createRobotMesh(newVehicleId)
   ammoWorld.createVehicle(robot, initialPos, params.vehicleMass, currentRobotId, params)
-  
+
   currentVehicleId.value = newVehicleId
 }
 ```
@@ -252,10 +259,14 @@ async function switchVehicle(newVehicleId: string) {
 // HUD 驾驶设置面板
 const drivingSettings = ref(convertToPhysicsParams(config))
 
-watch(drivingSettings, (newParams) => {
-  // 实时更新物理参数
-  ammoWorld.updateVehicleParams(currentRobotId, newParams)
-}, { deep: true })
+watch(
+  drivingSettings,
+  (newParams) => {
+    // 实时更新物理参数
+    ammoWorld.updateVehicleParams(currentRobotId, newParams)
+  },
+  { deep: true }
+)
 ```
 
 ### 保存自定义配置
@@ -271,7 +282,7 @@ function saveCustomConfig(name: string) {
   </Base>
   <!-- ... 其他参数 -->
 </VehiclePhysics>`
-  
+
   // 通过 IPC 保存文件
   window.api.saveVehiclePhysicsConfig(`custom_${Date.now()}`, configXml)
 }
@@ -280,12 +291,12 @@ function saveCustomConfig(name: string) {
 ## 📊 性能对比
 
 | 车型 | 质量 | 功率 | 最大速度 | 灵敏度 | 适用场景 |
-|------|------|------|----------|--------|----------|
-| 步兵 | 15kg | 120W | 3.0m/s | 50 | 全能平衡 |
-| 英雄 | 25kg | 180W | 2.5m/s | 40 | 高防护 |
-| 哨兵 | 12kg | 100W | 3.5m/s | 60 | 快速反应 |
-| 工程 | 20kg | 150W | 2.8m/s | 45 | 负重运输 |
-| 空中 | 3kg | 60W | 4.5m/s | 70 | 极速侦察 |
+| ---- | ---- | ---- | -------- | ------ | -------- |
+| 步兵 | 15kg | 120W | 3.0m/s   | 50     | 全能平衡 |
+| 英雄 | 25kg | 180W | 2.5m/s   | 40     | 高防护   |
+| 哨兵 | 12kg | 100W | 3.5m/s   | 60     | 快速反应 |
+| 工程 | 20kg | 150W | 2.8m/s   | 45     | 负重运输 |
+| 空中 | 3kg  | 60W  | 4.5m/s   | 70     | 极速侦察 |
 
 ## 🔧 调试技巧
 

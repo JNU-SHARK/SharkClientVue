@@ -7,7 +7,6 @@ import {
   computed,
   onActivated,
   onDeactivated,
-  inject,
   nextTick,
   watch
 } from 'vue'
@@ -22,7 +21,12 @@ import DetectionOverlay from '../components/DetectionOverlay.vue'
 import CrosshairSettings, { type CrosshairConfig } from '../components/CrosshairSettings.vue'
 import CustomSelect, { type SelectOption } from '../components/CustomSelect.vue'
 import AmmoPurchaseMenu from '../components/AmmoPurchaseMenu.vue'
+import RemoteAmmoPurchaseMenu from '../components/RemoteAmmoPurchaseMenu.vue'
+import RoboControl from '../components/RoboControl.vue'
+import RobotActionHint from '../components/RobotActionHint.vue'
 import VehicleAttitude from '../components/VehicleAttitude.vue'
+import PitchIndicator from '../components/PitchIndicator.vue'
+import WeaponStatus from '../components/WeaponStatus.vue'
 import MqttCommandPanel from '../components/MqttCommandPanel.vue'
 import HudContextMenu from '../components/HudContextMenu.vue'
 import ModuleStatus from '../components/ModuleStatus.vue'
@@ -30,13 +34,17 @@ import DrawingLayer from '../components/DrawingLayer.vue'
 import PanelWidgetContainer from '../components/PanelWidgetContainer.vue'
 import MiniMap from '../components/Dashboard/MiniMap.vue'
 import MessageWindow from '../components/MessageWindow.vue'
+import MessageList from '../components/MessageList.vue'
 import ViewportFrame from '../components/ViewportFrame.vue'
 import RoboModeSettings from '../components/Dashboard/RoboModeSettings.vue'
+import DashboardConfigManager from '../components/Dashboard/DashboardConfigManager.vue'
+import type { DashboardLayoutConfig } from '../components/Dashboard/DashboardConfigManager.vue'
 
 // 导入 Pinia Store
 import { useDashboardStore } from '../store'
 import { useHudTemplatesStore } from '../store/modules/hud-templates'
 import { useMqttDataStore } from '../store/modules/mqtt_data' // <--- 新增
+import { panelRegistry } from '../store/panels' // 面板注册表，用于获取实时位置
 
 // 导入类型和常量
 import type { PipeServerStatus, PerformancePreset } from '../../../components/Dashboard/types'
@@ -60,6 +68,7 @@ const {
   isSettingsVisible,
   isCrosshairSettingsVisible,
   isAmmoPurchaseVisible,
+  isRemoteAmmoPurchaseVisible,
   activeTab,
   isHudInteractive,
   // 视频状态
@@ -141,18 +150,13 @@ const mqttConfig = computed({
   }
 })
 
-// Inject status bar methods from parent
-const statusBarMethods = inject('statusBarMethods', {
-  updateScore: (_team: 'red' | 'blue', _increment: number) => {},
-  resetScore: () => {}
-})
-
 // 网络配置（本地保留，不在 store 中）
 const ipAddress = ref('192.168.12.1')
 
 // 车辆姿态数据（模拟数据，后续可从 MQTT/UDP 获取）
 const chassisYaw = ref(45) // 底盘朝向角度
 const gimbalYaw = ref(90) // 云台朝向角度
+const gimbalPitch = ref(0) // 云台俯仰角度（正值为抬头，负值为低头）
 
 // 最大 MQTT 消息数量常量
 const maxMqttMessages = 50
@@ -188,19 +192,19 @@ const crosshairConfig = ref<CrosshairConfig>({
 const currentRobotHealthPercentage = computed(() => {
   const team = selectedTeam || 'red'
   const robotList = team === 'red' ? mqttDataStore.redRobotList : mqttDataStore.blueRobotList
-  
+
   // 如果没有机器人数据，返回满血（避免误触发低血量效果）
   if (robotList.length === 0) {
     return 100
   }
-  
+
   // 简单实现：使用第一个机器人的血量
   // TODO: 根据 selectedRobot 匹配具体机器人类型
   const robot = robotList[0]
   if (!robot || robot.maxHealth <= 0) {
     return 100
   }
-  
+
   return (robot.currentHealth / robot.maxHealth) * 100
 })
 
@@ -212,15 +216,15 @@ const currentRobotHealthPercentage = computed(() => {
  */
 const lowHealthVignetteOpacity = computed(() => {
   const healthPercent = currentRobotHealthPercentage.value
-  
+
   if (healthPercent >= 50) {
     return 0
   } else if (healthPercent >= 25) {
     // 25-50% 血量：线性插值 0 -> 0.3
-    return (50 - healthPercent) / 25 * 0.3
+    return ((50 - healthPercent) / 25) * 0.3
   } else {
     // 0-25% 血量：线性插值 0.3 -> 0.6
-    return 0.3 + (25 - healthPercent) / 25 * 0.3
+    return 0.3 + ((25 - healthPercent) / 25) * 0.3
   }
 })
 
@@ -228,6 +232,30 @@ const lowHealthVignetteOpacity = computed(() => {
  * 低血量脉搏动画触发条件（血量 < 25%）
  */
 const isLowHealthCritical = computed(() => currentRobotHealthPercentage.value < 25)
+
+/**
+ * 是否有任何菜单打开（用于禁用鼠标捕获）
+ */
+const isAnyMenuOpen = computed(
+  () =>
+    isSettingsVisible.value ||
+    isCrosshairSettingsVisible.value ||
+    isAmmoPurchaseVisible.value ||
+    isRemoteAmmoPurchaseVisible.value ||
+    // 工程装配菜单打开时也需要释放鼠标捕获
+    robotActionHintRef.value?.isAssemblyMenuOpen ||
+    // 无人机飞镖瞄准时也需要释放鼠标捕获
+    robotActionHintRef.value?.isDartTargeting
+)
+
+// 鼠标捕获状态
+const isMouseCaptured = ref(false)
+
+// 视频缩放状态
+const videoZoom = ref(1.0) // 缩放倍率，1.0 为原始大小
+const MIN_ZOOM = 1.0 // 最小缩放（原始大小，不允许缩小）
+const MAX_ZOOM = 4.0 // 最大缩放 4 倍
+const ZOOM_STEP = 0.25 // 每次缩放步进
 
 // 监听 Pipe 服务器状态变化
 if (window.api?.pipeServer?.onStatusChanged) {
@@ -244,6 +272,8 @@ const detectionServiceRef = ref<InstanceType<typeof DetectionService> | null>(nu
 const robotStateRef = ref<InstanceType<typeof RobotStateManager> | null>(null)
 const performanceOptimizerRef = ref<InstanceType<typeof PerformanceOptimizer> | null>(null)
 const configPanelsRef = ref<InstanceType<typeof ConfigPanels> | null>(null)
+const dashboardConfigRef = ref<InstanceType<typeof DashboardConfigManager> | null>(null)
+const robotActionHintRef = ref<InstanceType<typeof RobotActionHint> | null>(null)
 const cameraDevices = ref<MediaDeviceInfo[]>([])
 
 // WebRTC 分发连接管理（本地变量）
@@ -321,10 +351,14 @@ function handleSendPerformanceCommand(command: { shooter: number; chassis: numbe
   console.log('[Dashboard] 发送性能指令:', command)
   // 通过 MQTT 发送 RobotPerformanceSelectionCommand
   if (window.api?.mqtt?.publish) {
-    window.api.mqtt.publish('robot/performance_selection_command', JSON.stringify({
-      shooter: command.shooter,
-      chassis: command.chassis
-    }))
+    window.api.mqtt.publish({
+      topic: 'RobotPerformanceSelectionCommand',
+      messageType: 'RobotPerformanceSelectionCommand',
+      payload: {
+        shooter: command.shooter,
+        chassis: command.chassis
+      }
+    })
   }
 }
 
@@ -1394,53 +1428,35 @@ function handleKeyDown(event: KeyboardEvent): void {
     case 'd':
       toggleDetection()
       break
-    case 'c':
-      connect()
-      break
     case 'e':
       isCrosshairSettingsVisible.value = !isCrosshairSettingsVisible.value
       break
-    case '1':
-      window.api?.setMatchStatus?.('waiting')
-      break
-    case '2':
-      window.api?.setMatchStatus?.('technical_pause')
-      break
-    case '3':
-      window.api?.setMatchStatus?.('paused')
-      break
-    case '4':
-      window.api?.setMatchStatus?.('running')
-      break
-    case 'q':
-    case 'Q':
-      // 红队得分 +1
-      statusBarMethods.updateScore('red', 1)
-      break
-    case 'a':
-    case 'A':
-      // 红队得分 -1
-      statusBarMethods.updateScore('red', -1)
-      break
-    case 'w':
-    case 'W':
-      // 蓝队得分 +1
-      statusBarMethods.updateScore('blue', 1)
-      break
-    case 's':
-    case 'S':
-      // 蓝队得分 -1
-      statusBarMethods.updateScore('blue', -1)
-      break
-    case 'r':
-    case 'R':
-      // 重置比分
-      statusBarMethods.resetScore()
-      break
     case 'b':
-    case 'B':
       // 切换弹丸购买菜单
       isAmmoPurchaseVisible.value = !isAmmoPurchaseVisible.value
+      break
+    case 'h':
+      // 切换远程弹丸购买菜单
+      isRemoteAmmoPurchaseVisible.value = !isRemoteAmmoPurchaseVisible.value
+      break
+    case '+':
+    case '=': // 键盘上 + 和 = 是同一个键
+      // 放大视频
+      handleZoomIn()
+      event.preventDefault()
+      break
+    case '-':
+    case '_':
+      // 缩小视频（但不低于原始大小）
+      handleZoomOut()
+      event.preventDefault()
+      break
+    case 'delete':
+      // 恢复原始缩放
+      if (videoZoom.value > MIN_ZOOM) {
+        resetZoom()
+        event.preventDefault()
+      }
       break
   }
 }
@@ -1455,6 +1471,225 @@ function handleAmmoPurchase(amount: number): void {
   // 增加到当前弹量
   remainingAmmo.value += actualAmount
   console.log(`[Dashboard] 购买弹丸: ${actualAmount} 发，剩余可兑换: ${exchangeableAmmo.value}`)
+}
+
+/**
+ * 处理远程弹丸购买
+ */
+function handleRemoteAmmoPurchase(amount: number): void {
+  // TODO: 发送远程弹丸购买请求到服务器
+  console.log(`[Dashboard] 远程购买弹丸请求: ${amount} 发`)
+}
+
+// ==================== 视频缩放功能 ====================
+/**
+ * 放大视频
+ */
+function handleZoomIn(): void {
+  if (videoZoom.value < MAX_ZOOM) {
+    videoZoom.value = Math.min(MAX_ZOOM, videoZoom.value + ZOOM_STEP)
+    console.log(`[Dashboard] 视频放大: ${videoZoom.value.toFixed(2)}x`)
+  }
+}
+
+/**
+ * 缩小视频（不允许低于原始大小）
+ */
+function handleZoomOut(): void {
+  if (videoZoom.value > MIN_ZOOM) {
+    videoZoom.value = Math.max(MIN_ZOOM, videoZoom.value - ZOOM_STEP)
+    console.log(`[Dashboard] 视频缩小: ${videoZoom.value.toFixed(2)}x`)
+  }
+}
+
+/**
+ * 重置缩放为原始大小
+ */
+function resetZoom(): void {
+  videoZoom.value = MIN_ZOOM
+  console.log('[Dashboard] 视频缩放已重置')
+}
+
+/**
+ * 是否处于放大状态
+ */
+const isZoomed = computed(() => videoZoom.value > MIN_ZOOM)
+
+/**
+ * 处理机器人操控组件鼠标移动
+ */
+function handleRoboControlMouseMove(data: { deltaX: number; deltaY: number }): void {
+  // TODO: 发送到 RemoteControl 或相应的控制模块
+  // console.log('[Dashboard] 鼠标移动:', data)
+  void data // 占位，避免未使用警告
+}
+
+/**
+ * 处理机器人操控组件鼠标点击
+ */
+function handleRoboControlMouseClick(button: 'left' | 'right'): void {
+  // TODO: 发送到 RemoteControl 或相应的控制模块
+  console.log('[Dashboard] 鼠标点击:', button)
+}
+
+/**
+ * 处理鼠标捕获状态变化
+ */
+function handleCaptureChange(captured: boolean): void {
+  isMouseCaptured.value = captured
+  console.log('[Dashboard] 鼠标捕获状态:', captured ? '已捕获' : '已释放')
+}
+
+/**
+ * 处理机器人特殊操作 (K 键)
+ */
+function handleRobotAction(action: string, params?: Record<string, unknown>): void {
+  console.log('[Dashboard] 机器人操作:', action, params)
+
+  switch (action) {
+    case 'hero-deploy':
+      // 英雄部署模式切换
+      // TODO: 发送部署命令
+      break
+    case 'engineer-assembly-menu':
+      // 工程装配菜单
+      // TODO: 处理装配菜单逻辑
+      break
+    case 'engineer-start-assembly':
+      // 工程开始装配
+      // TODO: 发送装配命令
+      break
+    case 'engineer-cancel-assembly':
+      // 工程取消装配
+      // TODO: 发送取消命令
+      break
+    case 'infantry-power-rune':
+      // 步兵激活能量机关
+      // TODO: 发送激活命令
+      break
+    case 'drone-air-support':
+      // 无人机空中支援
+      // TODO: 发送空中支援命令
+      break
+    case 'drone-dart-fire':
+      // 无人机发射飞镖
+      // TODO: 发送飞镖命令
+      break
+    default:
+      console.warn('[Dashboard] 未知机器人操作:', action)
+  }
+}
+
+// ==================== Dashboard 界面配置管理 ====================
+
+/**
+ * 获取当前 Dashboard 界面配置
+ * 优先从 panelRegistry 获取实时位置，若无则使用模板默认值
+ */
+function getCurrentDashboardConfig(): DashboardLayoutConfig {
+  const panelsConfig: DashboardLayoutConfig['panels'] = []
+
+  // 遍历所有 HUD 面板模板
+  Object.entries(hudTemplatesStore.templates).forEach(([id, template]) => {
+    // 获取当前可见性状态
+    const isVisible = panelVisibility[template.title] !== false
+
+    // 尝试从 panelRegistry 获取实时位置
+    const panelInfo = panelRegistry.get(template.title)
+    let currentPosition = {
+      top: template.position.top,
+      left: template.position.left,
+      right: template.position.right,
+      bottom: template.position.bottom
+    }
+    let currentSize = {
+      width: template.size.width,
+      height: template.size.height
+    }
+
+    if (panelInfo) {
+      // 使用面板的实际位置
+      const actualPosition = panelInfo.getPosition()
+      currentPosition = {
+        top: actualPosition.top,
+        left: actualPosition.left,
+        right: actualPosition.right,
+        bottom: actualPosition.bottom
+      }
+      currentSize = {
+        width: actualPosition.width,
+        height: actualPosition.height
+      }
+    }
+
+    panelsConfig.push({
+      id,
+      title: template.title,
+      visible: isVisible,
+      position: currentPosition,
+      size: currentSize,
+      options: {
+        hideTitleBar: template.options.hideTitleBar,
+        transparent: template.options.transparent,
+        opacity: template.options.opacity
+      }
+    })
+  })
+
+  return {
+    name: '',
+    version: '1.0',
+    createdAt: new Date().toISOString(),
+    modifiedAt: new Date().toISOString(),
+    panels: panelsConfig
+  }
+}
+
+/**
+ * 处理 Dashboard 配置加载
+ * 同时更新模板数据和实际面板位置
+ */
+function handleDashboardConfigLoaded(config: DashboardLayoutConfig): void {
+  console.log('[Dashboard] 加载界面配置:', config.name)
+
+  // 应用面板配置
+  for (const panelConfig of config.panels) {
+    // 更新可见性
+    panelVisibility[panelConfig.title] = panelConfig.visible
+
+    // 查找对应的模板
+    const template = hudTemplatesStore.templates[panelConfig.id]
+    if (template) {
+      // 更新模板数据（用于新创建的面板）
+      template.position = panelConfig.position
+      template.size = panelConfig.size
+      template.options.hideTitleBar = panelConfig.options.hideTitleBar
+      template.options.transparent = panelConfig.options.transparent
+      template.options.opacity = panelConfig.options.opacity
+    }
+
+    // 同时更新已渲染的面板实际位置
+    const panelInfo = panelRegistry.get(panelConfig.title)
+    if (panelInfo) {
+      panelInfo.setPosition({
+        top: panelConfig.position.top,
+        left: panelConfig.position.left,
+        right: panelConfig.position.right,
+        bottom: panelConfig.position.bottom,
+        width: panelConfig.size.width,
+        height: panelConfig.size.height
+      })
+    }
+  }
+
+  console.log('[Dashboard] 配置应用完成，已更新', config.panels.length, '个面板')
+}
+
+/**
+ * 处理 Dashboard 配置变更
+ */
+function handleDashboardConfigChanged(filename: string): void {
+  console.log('[Dashboard] 配置已切换:', filename || '默认配置')
 }
 
 /**
@@ -1494,7 +1729,7 @@ onMounted(async () => {
 
   // 加载 HUD 模板并初始化组件配置
   await hudTemplatesStore.loadTemplates()
-  
+
   // 等待 DOM 更新后加载各个面板的组件配置
   await nextTick()
   loadPanelWidgets()
@@ -1561,7 +1796,7 @@ onMounted(async () => {
         console.log('[MQTT] 收到消息:', data.topic, data.data)
         mqttStats.value.messagesReceived++
         mqttStats.value.lastMessageTime = Date.now()
-        
+
         // 同步到 MQTT Data Store
         mqttDataStore.handleMessage(data.topic, data.messageType as any, data.data)
 
@@ -1758,7 +1993,10 @@ const componentMap = {
   RobotStateManager,
   PanelWidgetContainer,
   MiniMap,
-  ViewportFrame
+  ViewportFrame,
+  MessageList,
+  PitchIndicator,
+  WeaponStatus
 }
 
 const panelVisibility = reactive<Record<string, boolean>>({})
@@ -1858,7 +2096,28 @@ const handleDeletePanel = async (target: string): Promise<void> => {
       return
     }
 
-    // 2. 确认对话框（仅用于自定义面板）
+    // 2. 检查该窗口是否被其他配置使用
+    if (window.api?.dashboardConfig) {
+      const usageResult = await window.api.dashboardConfig.checkPanelUsage(id)
+      if (usageResult.success && usageResult.usedBy.length > 0) {
+        // 获取当前配置文件名
+        const currentConfig = dashboardConfigRef.value?.currentConfigFilename || ''
+        // 过滤掉当前配置，检查是否有其他配置使用该窗口
+        const otherConfigsUsingPanel = usageResult.usedBy.filter(
+          (c) => c.filename !== currentConfig
+        )
+
+        if (otherConfigsUsingPanel.length > 0) {
+          const configNames = otherConfigsUsingPanel.map((c) => c.name).join('、')
+          alert(
+            `无法删除窗口 "${target}"，该窗口正被以下配置使用：\n${configNames}\n\n如需删除，请先从这些配置中移除该窗口。`
+          )
+          return
+        }
+      }
+    }
+
+    // 3. 确认对话框（仅用于自定义面板）
     if (!confirm(`确定要删除窗口 "${target}" 吗？此操作不可恢复。`)) {
       return
     }
@@ -2028,19 +2287,47 @@ const handlePlaceGraphicTemplate = (payload: {
     />
 
     <main class="video-stream-area">
-      <video ref="videoEl" class="video-stream" autoplay playsinline muted></video>
+      <video
+        ref="videoEl"
+        class="video-stream"
+        :style="{ transform: `scale(${videoZoom})` }"
+        autoplay
+        playsinline
+        muted
+      ></video>
 
       <!-- UDP 图传帧渲染 Canvas（不可见，用于 captureStream） -->
       <canvas ref="udpCanvasEl" class="udp-canvas-hidden" aria-hidden="true"></canvas>
 
+      <!-- 缩放指示器 -->
+      <Transition name="fade">
+        <div v-if="isZoomed" class="zoom-indicator">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            <line x1="11" y1="8" x2="11" y2="14"></line>
+            <line x1="8" y1="11" x2="14" y2="11"></line>
+          </svg>
+          <span class="zoom-value">{{ videoZoom.toFixed(2) }}x</span>
+          <span class="zoom-hint">按 <kbd>Del</kbd> 恢复</span>
+        </div>
+      </Transition>
+
       <!-- 低血量屏幕红色渐晕效果 -->
       <Transition name="fade">
-        <div 
+        <div
           v-if="lowHealthVignetteOpacity > 0"
           class="low-health-vignette"
           :class="{ critical: isLowHealthCritical }"
-          :style="{ 
-            '--vignette-opacity': lowHealthVignetteOpacity 
+          :style="{
+            '--vignette-opacity': lowHealthVignetteOpacity
           }"
           aria-label="低血量警告"
         ></div>
@@ -2131,8 +2418,8 @@ const handlePlaceGraphicTemplate = (payload: {
       </div>
 
       <div class="hint">
-        按 P 键打开设置 | 按 C 键连接 | 按 D 键切换检测 | 按 W 键蓝队+1 | 按 Q 键红队+1 | 按 A
-        键红队-1 | 按 S 键蓝队-1 | 按 R 键重置比分 | 按 1-4 切换比赛状态
+        按 <kbd>P</kbd> 打开设置 | 按 <kbd>D</kbd> 切换检测 | 按 <kbd>E</kbd> 准星设置 | 按
+        <kbd>B</kbd> 弹丸购买 | 按 <kbd>H</kbd> 远程补弹
       </div>
     </main>
 
@@ -2146,21 +2433,23 @@ const handlePlaceGraphicTemplate = (payload: {
       <!-- HUD 编辑模式指示器 -->
       <Transition name="fade">
         <div v-if="isHudInteractive" class="hud-edit-indicator">
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-          >
-            <rect x="3" y="3" width="7" height="7"></rect>
-            <rect x="14" y="3" width="7" height="7"></rect>
-            <rect x="14" y="14" width="7" height="7"></rect>
-            <rect x="3" y="14" width="7" height="7"></rect>
-          </svg>
-          HUD 编辑模式
-          <span class="hint">ESC 退出</span>
+          <div class="hud-edit-badge">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <rect x="3" y="3" width="7" height="7"></rect>
+              <rect x="14" y="3" width="7" height="7"></rect>
+              <rect x="14" y="14" width="7" height="7"></rect>
+              <rect x="3" y="14" width="7" height="7"></rect>
+            </svg>
+            <span>HUD 编辑模式</span>
+            <span class="hint">按 <kbd>ESC</kbd> 退出</span>
+          </div>
         </div>
       </Transition>
 
@@ -2192,6 +2481,17 @@ const handlePlaceGraphicTemplate = (payload: {
               :chassis-yaw="chassisYaw"
               :gimbal-yaw="gimbalYaw"
               :team="selectedTeam || 'red'"
+              v-bind="template.content.props"
+            />
+            <!-- PitchIndicator 特殊处理 - 绑定云台俯仰角 -->
+            <PitchIndicator
+              v-else-if="template.content.component === 'PitchIndicator'"
+              :pitch="gimbalPitch"
+              v-bind="template.content.props"
+            />
+            <!-- WeaponStatus 特殊处理 - 枪口热量和弹药显示 -->
+            <WeaponStatus
+              v-else-if="template.content.component === 'WeaponStatus'"
               v-bind="template.content.props"
             />
             <!-- RobotStateManager 特殊处理 -->
@@ -2387,6 +2687,15 @@ const handlePlaceGraphicTemplate = (payload: {
                 v-model:udp-config="udpConfig"
                 :connected="wasConnected"
                 @video-connected="handleVideoConnected"
+              />
+
+              <!-- 界面配置管理 -->
+              <div class="config-divider"></div>
+              <DashboardConfigManager
+                ref="dashboardConfigRef"
+                :get-current-config="getCurrentDashboardConfig"
+                @config-loaded="handleDashboardConfigLoaded"
+                @config-changed="handleDashboardConfigChanged"
               />
             </div>
 
@@ -3210,6 +3519,9 @@ const handlePlaceGraphicTemplate = (payload: {
               确定
             </button>
           </div>
+          <div class="key-hint-footer">
+            <span>按 <kbd>E</kbd> 关闭设置</span>
+          </div>
         </div>
       </div>
     </Transition>
@@ -3222,6 +3534,25 @@ const handlePlaceGraphicTemplate = (payload: {
       @purchase="handleAmmoPurchase"
       @close="isAmmoPurchaseVisible = false"
     />
+
+    <!-- 远程弹丸购买菜单 -->
+    <RemoteAmmoPurchaseMenu
+      v-if="isRemoteAmmoPurchaseVisible"
+      @purchase="handleRemoteAmmoPurchase"
+      @close="isRemoteAmmoPurchaseVisible = false"
+    />
+
+    <!-- 机器人操控组件 -->
+    <RoboControl
+      :enabled="!isAnyMenuOpen"
+      :hud-edit-mode="isHudInteractive"
+      @mouse-move="handleRoboControlMouseMove"
+      @mouse-click="handleRoboControlMouseClick"
+      @capture-change="handleCaptureChange"
+    />
+
+    <!-- K 键机器人特殊操作提示 -->
+    <RobotActionHint ref="robotActionHintRef" @action="handleRobotAction" />
   </div>
 </template>
 
@@ -3264,11 +3595,16 @@ const handlePlaceGraphicTemplate = (payload: {
   padding: 10px;
 }
 
-/* HUD 编辑模式指示器 */
+/* HUD 编辑模式指示器 - 与操控模式指示器风格统一 */
 .hud-edit-indicator {
   position: fixed;
-  top: 50px;
-  right: 20px;
+  top: 16px;
+  right: 16px;
+  z-index: 1000;
+  pointer-events: none;
+}
+
+.hud-edit-badge {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3279,27 +3615,40 @@ const handlePlaceGraphicTemplate = (payload: {
   font-weight: 500;
   border-radius: 20px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-  pointer-events: auto;
-  z-index: 1000;
-  animation: pulse-glow 2s ease-in-out infinite;
   white-space: nowrap;
+  animation: pulse-glow-blue 2s ease-in-out infinite;
 }
 
-.hud-edit-indicator svg {
+.hud-edit-badge svg {
   opacity: 0.9;
   flex-shrink: 0;
 }
 
-.hud-edit-indicator .hint {
+.hud-edit-badge .hint {
   opacity: 0.7;
   font-size: 11px;
   margin-left: 6px;
   padding-left: 10px;
   border-left: 1px solid rgba(255, 255, 255, 0.3);
-  flex-shrink: 0;
 }
 
-@keyframes pulse-glow {
+.hud-edit-badge kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin: 0 2px;
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 3px;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+@keyframes pulse-glow-blue {
   0%,
   100% {
     box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
@@ -3328,9 +3677,66 @@ const handlePlaceGraphicTemplate = (payload: {
   height: 100%;
   object-fit: cover;
   /* GPU 加速渲染 */
-  transform: translateZ(0);
+  transform-origin: center center;
   will-change: transform;
   backface-visibility: hidden;
+  transition: transform 0.15s ease-out;
+}
+
+/* ==================== 视频缩放指示器 ==================== */
+.zoom-indicator {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: rgba(0, 0, 0, 0.7);
+  color: white;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 20px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  z-index: 10;
+  pointer-events: none;
+  backdrop-filter: blur(10px);
+}
+
+.zoom-indicator svg {
+  opacity: 0.9;
+  color: #60a5fa;
+}
+
+.zoom-value {
+  font-family: 'Consolas', 'Monaco', monospace;
+  color: #60a5fa;
+  font-weight: 600;
+}
+
+.zoom-hint {
+  opacity: 0.7;
+  font-size: 11px;
+  margin-left: 6px;
+  padding-left: 10px;
+  border-left: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.zoom-indicator kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin: 0 2px;
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 3px;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
 }
 
 /* ==================== 低血量屏幕渐晕效果 ==================== */
@@ -3360,7 +3766,8 @@ const handlePlaceGraphicTemplate = (payload: {
 }
 
 @keyframes health-pulse {
-  0%, 100% {
+  0%,
+  100% {
     opacity: 0.9;
   }
   50% {
@@ -3408,6 +3815,24 @@ const handlePlaceGraphicTemplate = (payload: {
   color: rgba(255, 255, 255, 0.28);
   font-size: 12px;
   z-index: 50;
+}
+
+.hint kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin: 0 2px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 3px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.5);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 
 /* 准星样式 */
@@ -3734,6 +4159,19 @@ const handlePlaceGraphicTemplate = (payload: {
   gap: 24px;
   /* 渲染优化 */
   contain: content;
+}
+
+/* 配置管理分隔线 */
+.config-divider {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.1) 20%,
+    rgba(255, 255, 255, 0.1) 80%,
+    transparent
+  );
+  margin: 8px 0;
 }
 
 .panel-section {
@@ -4784,5 +5222,35 @@ const handlePlaceGraphicTemplate = (payload: {
 
 .btn-primary:hover {
   background: #2563eb;
+}
+
+/* 底部按键提示 */
+.key-hint-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  color: #64748b;
+}
+
+.key-hint-footer kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 </style>

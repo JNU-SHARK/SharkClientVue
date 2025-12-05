@@ -17,6 +17,7 @@ export interface RobotMapping {
   type: string
   team: string
   number: number
+  id: number // 唯一ID，由用户预先与服务器协商确定
 }
 
 export interface RobotConfigFile {
@@ -28,6 +29,7 @@ export interface RobotConfigResult {
   type: string
   team: string
   number: number
+  id: number // 唯一ID
   typeConfig: RobotTypeConfig
 }
 // --- 结束 ---
@@ -89,7 +91,9 @@ export interface RobotAPI {
   // --- 自定义数据块配置 API ---
   getCustomDataBlocks: () => Promise<unknown[]>
   saveCustomDataBlocks: (blocks: unknown[]) => Promise<{ success: boolean }>
-  syncSendDataProto: (blocks: unknown[]) => Promise<{ success: boolean; path?: string; error?: string }>
+  syncSendDataProto: (
+    blocks: unknown[]
+  ) => Promise<{ success: boolean; path?: string; error?: string }>
   parseCustomData: (protoPath: string, buffer: Uint8Array) => Promise<any>
   // --- 结束 ---
 
@@ -120,6 +124,28 @@ export interface RobotAPI {
     onTemplateChanged: (
       callback: (data: { eventType: string; filename: string }) => void
     ) => () => void
+  }
+  // --- 结束 ---
+
+  // --- Dashboard 界面配置管理 API ---
+  dashboardConfig: {
+    list: () => Promise<{
+      success: boolean
+      configs: Array<{ filename: string; name: string; modifiedAt: string }>
+      error?: string
+    }>
+    load: (filename: string) => Promise<{
+      success: boolean
+      content?: string
+      error?: string
+    }>
+    save: (filename: string, content: string) => Promise<{ success: boolean; error?: string }>
+    delete: (filename: string) => Promise<{ success: boolean; error?: string }>
+    checkPanelUsage: (panelId: string) => Promise<{
+      success: boolean
+      usedBy: Array<{ filename: string; name: string }>
+      error?: string
+    }>
   }
   // --- 结束 ---
 

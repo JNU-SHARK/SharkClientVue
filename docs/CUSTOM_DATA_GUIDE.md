@@ -45,6 +45,7 @@ const compressed = lz4.compress(buffer)
 ### 3. 实时计算
 
 每次添加、删除或修改数据块时，自动触发：
+
 1. 将所有数据块转换为 Protobuf 消息格式
 2. 序列化为二进制 Buffer
 3. LZ4 压缩
@@ -52,16 +53,16 @@ const compressed = lz4.compress(buffer)
 
 ## 支持的数据类型
 
-| 类型 | 枚举值 | Protobuf 字段 | 说明 |
-|------|--------|---------------|------|
-| 标志位 | 0 | flag_value (bool) | 布尔类型 true/false |
-| 无符号整数 | 1 | uint_value (uint64) | 0 ~ 2^64-1 |
-| 有符号8位整数 | 2 | int8_value (sint32) | -128 ~ 127 |
-| 有符号16位整数 | 3 | int16_value (sint32) | -32768 ~ 32767 |
-| 有符号32位整数 | 4 | int32_value (sint32) | -2^31 ~ 2^31-1 |
-| 字符串 | 5 | string_value (string) | UTF-8 编码字符串 |
-| 浮点型 | 6 | float_value (float) | 32位浮点数 |
-| 字节流 | 7 | bytes_value (bytes) | 二进制数据（Base64） |
+| 类型           | 枚举值 | Protobuf 字段         | 说明                 |
+| -------------- | ------ | --------------------- | -------------------- |
+| 标志位         | 0      | flag_value (bool)     | 布尔类型 true/false  |
+| 无符号整数     | 1      | uint_value (uint64)   | 0 ~ 2^64-1           |
+| 有符号8位整数  | 2      | int8_value (sint32)   | -128 ~ 127           |
+| 有符号16位整数 | 3      | int16_value (sint32)  | -32768 ~ 32767       |
+| 有符号32位整数 | 4      | int32_value (sint32)  | -2^31 ~ 2^31-1       |
+| 字符串         | 5      | string_value (string) | UTF-8 编码字符串     |
+| 浮点型         | 6      | float_value (float)   | 32位浮点数           |
+| 字节流         | 7      | bytes_value (bytes)   | 二进制数据（Base64） |
 
 ## 使用示例
 
@@ -72,14 +73,15 @@ const compressed = lz4.compress(buffer)
   "dataId": "temp_sensor_01",
   "dataName": "温度传感器",
   "dataDesc": "机械臂关节温度",
-  "dataType": 6,  // FLOAT
-  "sendFreq": 10,  // 10 Hz
+  "dataType": 6, // FLOAT
+  "sendFreq": 10, // 10 Hz
   "deviceId": "arm_joint_1",
   "value": 45.2
 }
 ```
 
 **预估大小**：
+
 - Protobuf 序列化：~40 字节
 - LZ4 压缩后：~25 字节
 
@@ -90,25 +92,26 @@ const compressed = lz4.compress(buffer)
   {
     "dataId": "status_flag",
     "dataName": "运行状态",
-    "dataType": 0,  // FLAG
+    "dataType": 0, // FLAG
     "value": true
   },
   {
     "dataId": "battery_voltage",
     "dataName": "电池电压",
-    "dataType": 6,  // FLOAT
+    "dataType": 6, // FLOAT
     "value": 24.5
   },
   {
     "dataId": "error_code",
     "dataName": "错误代码",
-    "dataType": 4,  // INT32
+    "dataType": 4, // INT32
     "value": 0
   }
 ]
 ```
 
 **实际压缩结果**（3个数据块）：
+
 - Protobuf 序列化：~85 字节
 - LZ4 压缩后：~52 字节
 - 压缩率：61.2%
@@ -174,6 +177,7 @@ ipcMain.handle('save-custom-data-blocks', (_event, blocks) => {
 **错误信息**：`Protobuf 验证失败`
 
 **解决方案**：
+
 - 检查数据类型是否正确
 - 确保必填字段都有值
 - 验证值的范围（如 INT8 不能超过 127）
@@ -189,6 +193,7 @@ ipcMain.handle('save-custom-data-blocks', (_event, blocks) => {
 ### 问题 3：超出 150 字节限制
 
 **解决方案**：
+
 1. 减少数据块数量
 2. 使用更小的数据类型（INT8 代替 INT32）
 3. 缩短字符串长度

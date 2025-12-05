@@ -227,7 +227,7 @@ onMounted(async () => {
   await nextTick()
   initCanvas()
   loadMapImage()
-  
+
   // 监听容器尺寸变化
   if (containerRef.value) {
     resizeObserver = new ResizeObserver(() => {
@@ -235,7 +235,7 @@ onMounted(async () => {
     })
     resizeObserver.observe(containerRef.value)
   }
-  
+
   // 开始绘制循环
   animationFrameId = requestAnimationFrame(draw)
 })

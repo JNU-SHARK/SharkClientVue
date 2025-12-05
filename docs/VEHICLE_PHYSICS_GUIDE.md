@@ -52,6 +52,7 @@ SharkClient 使用 **Ammo.js**（Bullet Physics 的 WebAssembly 移植版）实�
 ```
 
 **移动模式**：
+
 - **前进/后退**：4 轮同向旋转
 - **左右平移**：对角轮反向旋转（未来实现）
 - **原地旋转**：左右轮反向旋转
@@ -62,22 +63,23 @@ SharkClient 使用 **Ammo.js**（Bullet Physics 的 WebAssembly 移植版）实�
 
 ### 1. 车辆参数
 
-| 参数 | 默认值 | 范围 | 说明 |
-|------|--------|------|------|
+| 参数            | 默认值  | 范围    | 说明                         |
+| --------------- | ------- | ------- | ---------------------------- |
 | **vehicleMass** | 15.0 kg | 5-30 kg | 车辆总质量，影响加速度和惯性 |
 
 **公式**：`F = ma` → 质量越大，相同力下加速度越小
 
 ### 2. 电机参数
 
-| 参数 | 默认值 | 范围 | 说明 |
-|------|--------|------|------|
-| **motorPower** | 120 W | 40-200 W | 电机额定功率，影响最高速度 |
-| **motorTorque** | 0.5 Nm | 0.1-2.0 Nm | 电机扭矩，影响起步加速 |
-| **powerPercent** | 50% | 10-100% | 功率限制（油门深度） |
-| **maxRPM** | 6000 | - | 电机最大转速（显示用） |
+| 参数             | 默认值 | 范围       | 说明                       |
+| ---------------- | ------ | ---------- | -------------------------- |
+| **motorPower**   | 120 W  | 40-200 W   | 电机额定功率，影响最高速度 |
+| **motorTorque**  | 0.5 Nm | 0.1-2.0 Nm | 电机扭矩，影响起步加速     |
+| **powerPercent** | 50%    | 10-100%    | 功率限制（油门深度）       |
+| **maxRPM**       | 6000   | -          | 电机最大转速（显示用）     |
 
 **驱动力计算**：
+
 ```typescript
 baseTorqueForce = motorTorque × 200         // 扭矩贡献
 powerBasedForce = motorPower × 2            // 功率贡献
@@ -89,48 +91,51 @@ actualForce = maxEngineForce × (boost ? 1.5 : 1.0)
 
 ### 3. 悬挂系统
 
-| 参数 | 默认值 | 范围 | 说明 |
-|------|--------|------|------|
-| **suspensionStiffness** | 20.0 | 5-50 | 弹簧刚度，越大越硬 |
-| **suspensionDamping** | 2.3 | 0.5-5.0 | 阻尼系数，吸收震动 |
-| **suspensionCompression** | 4.4 | 1.0-10.0 | 压缩阻尼，控制下压 |
-| **suspensionRestLength** | 0.1 m | - | 悬挂自然长度 |
-| **maxSuspensionTravel** | 0.05 m | - | 最大压缩行程 |
+| 参数                      | 默认值 | 范围     | 说明               |
+| ------------------------- | ------ | -------- | ------------------ |
+| **suspensionStiffness**   | 20.0   | 5-50     | 弹簧刚度，越大越硬 |
+| **suspensionDamping**     | 2.3    | 0.5-5.0  | 阻尼系数，吸收震动 |
+| **suspensionCompression** | 4.4    | 1.0-10.0 | 压缩阻尼，控制下压 |
+| **suspensionRestLength**  | 0.1 m  | -        | 悬挂自然长度       |
+| **maxSuspensionTravel**   | 0.05 m | -        | 最大压缩行程       |
 
 **刚度与阻尼关系**：
+
 - **刚度高 + 阻尼低**：弹跳明显，适合越野
 - **刚度高 + 阻尼高**：硬朗稳定，适合赛道
 - **刚度低 + 阻尼高**：柔软舒适，适合日常
 
 ### 4. 轮胎参数
 
-| 参数 | 默认值 | 范围 | 说明 |
-|------|--------|------|------|
-| **wheelRadius** | 0.06 m | 0.03-0.15 m | 轮子半径（6cm） |
-| **wheelFriction** | 1000.0 | 100-2000 | 摩擦系数，影响抓地力 |
-| **rollInfluence** | 0.1 | 0.0-1.0 | 侧翻影响，越小越稳定 |
+| 参数              | 默认值 | 范围        | 说明                 |
+| ----------------- | ------ | ----------- | -------------------- |
+| **wheelRadius**   | 0.06 m | 0.03-0.15 m | 轮子半径（6cm）      |
+| **wheelFriction** | 1000.0 | 100-2000    | 摩擦系数，影响抓地力 |
+| **rollInfluence** | 0.1    | 0.0-1.0     | 侧翻影响，越小越稳定 |
 
 **摩擦力公式**：`F_friction = μ × N`
+
 - `μ` = wheelFriction（摩擦系数）
 - `N` = 法向力（车重）
 
 ### 5. 运动阻尼
 
-| 参数 | 默认值 | 范围 | 说明 |
-|------|--------|------|------|
-| **linearDamping** | 0.2 | 0.0-1.0 | 线性阻尼，减缓直线运动 |
-| **angularDamping** | 0.5 | 0.0-2.0 | 角阻尼，减缓旋转运动 |
+| 参数               | 默认值 | 范围    | 说明                   |
+| ------------------ | ------ | ------- | ---------------------- |
+| **linearDamping**  | 0.2    | 0.0-1.0 | 线性阻尼，减缓直线运动 |
+| **angularDamping** | 0.5    | 0.0-2.0 | 角阻尼，减缓旋转运动   |
 
 **阻尼效果**：
+
 - `0.0`：无阻尼，惯性运动永不停止
 - `0.5`：中等阻尼，真实空气阻力
 - `1.0`：高阻尼，快速停止
 
 ### 6. 控制参数
 
-| 参数 | 默认值 | 范围 | 说明 |
-|------|--------|------|------|
-| **turnSensitivity** | 50% | 10-100% | 转向灵敏度 |
+| 参数                | 默认值 | 范围    | 说明       |
+| ------------------- | ------ | ------- | ---------- |
+| **turnSensitivity** | 50%    | 10-100% | 转向灵敏度 |
 
 **转向角度**：`steerAngle = maxSteer × (turnSensitivity / 100) × input`
 
@@ -140,24 +145,25 @@ actualForce = maxEngineForce × (boost ? 1.5 : 1.0)
 
 ### 键盘控制
 
-| 按键 | 功能 | 说明 |
-|------|------|------|
-| **W** | 前进 | 4 轮正转 |
-| **S** | 后退 | 4 轮反转 |
-| **Q** | 左转 | 转向角 -maxSteer |
-| **E** | 右转 | 转向角 +maxSteer |
-| **Shift** | 加速 | 力 × 1.5 |
-| **A/D** | 左/右平移 | （预留，麦克纳姆轮特性） |
+| 按键      | 功能      | 说明                     |
+| --------- | --------- | ------------------------ |
+| **W**     | 前进      | 4 轮正转                 |
+| **S**     | 后退      | 4 轮反转                 |
+| **Q**     | 左转      | 转向角 -maxSteer         |
+| **E**     | 右转      | 转向角 +maxSteer         |
+| **Shift** | 加速      | 力 × 1.5                 |
+| **A/D**   | 左/右平移 | （预留，麦克纳姆轮特性） |
 
 ### 鼠标云台控制
 
-| 操作 | 功能 | 参数 |
-|------|------|------|
-| **鼠标左右移动** | Yaw 旋转 | 灵敏度 0.002 rad/px |
-| **鼠标上下移动** | Pitch 俯仰 | 限制 ±30°（±π/6 rad） |
-| **左 Alt 键** | 解锁/锁定鼠标 | 切换云台控制 |
+| 操作             | 功能          | 参数                  |
+| ---------------- | ------------- | --------------------- |
+| **鼠标左右移动** | Yaw 旋转      | 灵敏度 0.002 rad/px   |
+| **鼠标上下移动** | Pitch 俯仰    | 限制 ±30°（±π/6 rad） |
+| **左 Alt 键**    | 解锁/锁定鼠标 | 切换云台控制          |
 
 **云台角度限制**：
+
 ```typescript
 // Yaw: 无限制（360° 旋转）
 gimbalYawAngle -= deltaX × 0.002
@@ -169,9 +175,9 @@ gimbalPitchAngle = clamp(gimbalPitchAngle, -π/6, π/6)
 
 ### 视角控制
 
-| 按键 | 功能 | 说明 |
-|------|------|------|
-| **C** | 回中视角 | 第三人称相机回正后方 |
+| 按键    | 功能     | 说明                           |
+| ------- | -------- | ------------------------------ |
+| **C**   | 回中视角 | 第三人称相机回正后方           |
 | **Tab** | 切换视角 | 第一/第三人称切换（MapView3D） |
 
 ---
@@ -195,6 +201,7 @@ lookAtTarget = sightWorldPos + barrelDirection × 20 // 20m
 ```
 
 **特点**：
+
 - ✅ 视角跟随云台 Yaw/Pitch
 - ✅ 不会被枪管遮挡
 - ✅ 快速响应（lerp = 0.25）
@@ -217,6 +224,7 @@ lookAtTarget = robotPos + (0, 0.3, 0)
 ```
 
 **特点**：
+
 - ✅ 只跟随底盘旋转，不跟随云台
 - ✅ 平滑跟随（lerp = 0.1）
 - ✅ C 键快速回中
@@ -228,6 +236,7 @@ lookAtTarget = robotPos + (0, 0.3, 0)
 ### Ammo.js 集成
 
 **加载方式**：
+
 ```typescript
 // main/index.ts
 const ammoScript = document.createElement('script')
@@ -236,15 +245,19 @@ document.head.appendChild(ammoScript)
 ```
 
 **CSP 配置**：
+
 ```html
 <!-- renderer/index.html -->
-<meta http-equiv="Content-Security-Policy" 
-      content="script-src 'self' 'wasm-unsafe-eval' app: https://www.gstatic.com">
+<meta
+  http-equiv="Content-Security-Policy"
+  content="script-src 'self' 'wasm-unsafe-eval' app: https://www.gstatic.com"
+/>
 ```
 
 ### btRaycastVehicle 原理
 
 **车轮射线检测**：
+
 ```
       车身
     ┌──────┐
@@ -258,6 +271,7 @@ document.head.appendChild(ammoScript)
 ```
 
 **力的传递路径**：
+
 ```
 电机扭矩 → applyEngineForce(engineForce, wheelIndex)
          → 轮子旋转
@@ -266,6 +280,7 @@ document.head.appendChild(ammoScript)
 ```
 
 **优势**：
+
 - ✅ **真实物理**：基于摩擦力，非质心直接加力
 - ✅ **自动悬挂**：射线长度 = 悬挂压缩量
 - ✅ **稳定性高**：Bullet Physics 久经考验
@@ -274,16 +289,17 @@ document.head.appendChild(ammoScript)
 ### 关键代码
 
 **车辆创建**：
+
 ```typescript
 // ammo-physics.ts
 createVehicle(mesh, position, mass, robotId, params) {
   // 1. 创建底盘刚体
   const chassisShape = new Ammo.btBoxShape(btVector3(w/2, h/2, l/2))
   const body = new Ammo.btRigidBody(rbInfo)
-  
+
   // 2. 创建车辆
   const vehicle = new Ammo.btRaycastVehicle(tuning, body, raycaster)
-  
+
   // 3. 添加 4 个车轮
   for (let i = 0; i < 4; i++) {
     vehicle.addWheel(
@@ -296,7 +312,7 @@ createVehicle(mesh, position, mass, robotId, params) {
       isFrontWheel
     )
   }
-  
+
   // 4. 配置车轮属性
   wheel.set_m_suspensionStiffness(stiffness)
   wheel.set_m_wheelsDampingRelaxation(damping)
@@ -305,12 +321,13 @@ createVehicle(mesh, position, mass, robotId, params) {
 ```
 
 **驱动控制**：
+
 ```typescript
 driveVehicle(physicsObj, input, params) {
   // 计算引擎力
   const engineForce = calculateForce(params) × input.forward
   const steerValue = maxSteer × input.turn
-  
+
   // 应用到所有轮子
   for (let i = 0; i < 4; i++) {
     vehicle.applyEngineForce(engineForce, i)
@@ -326,6 +343,7 @@ driveVehicle(physicsObj, input, params) {
 ### 旋转计算
 
 **物理公式**：
+
 ```
 线速度 v = ωr
 角速度 ω = v / r
@@ -337,6 +355,7 @@ driveVehicle(physicsObj, input, params) {
 ```
 
 **实现代码**：
+
 ```typescript
 updateWheelRotation(robot, deltaTime) {
   // 计算车速
@@ -345,11 +364,11 @@ updateWheelRotation(robot, deltaTime) {
   if (keys.s) forward -= 1
   const speed = keys.shift ? robot.speed × 2 : robot.speed
   const actualSpeed = speed × forward
-  
+
   // 轮子旋转速度
   const wheelRadius = 0.1
   const rotationSpeed = (actualSpeed / wheelRadius) × deltaTime
-  
+
   // 更新所有轮子
   wheelNames.forEach(name => {
     const rotatingPart = robot.mesh.getObjectByName(name).getObjectByName('rotating_part')
@@ -361,10 +380,12 @@ updateWheelRotation(robot, deltaTime) {
 ### 麦克纳姆滚轮结构
 
 **每个轮子包含**：
+
 - 1 个主轮体（CylinderGeometry）
 - 8 个滚轮（45° 倾斜小圆柱）
 
 **滚轮布局**：
+
 ```typescript
 for (let i = 0; i < 8; i++) {
   const angle = (i / 8) × 2π
@@ -381,14 +402,16 @@ for (let i = 0; i < 8; i++) {
 ### 物理步进
 
 **固定时间步**（推荐）：
+
 ```typescript
-const fixedTimeStep = 1/60 // 60 FPS
+const fixedTimeStep = 1 / 60 // 60 FPS
 const maxSubSteps = 3
 
 physicsWorld.stepSimulation(deltaTime, maxSubSteps, fixedTimeStep)
 ```
 
 **优势**：
+
 - ✅ 稳定性高，不受帧率影响
 - ✅ 确定性强，便于调试
 - ✅ 避免物理抖动
@@ -396,6 +419,7 @@ physicsWorld.stepSimulation(deltaTime, maxSubSteps, fixedTimeStep)
 ### 碰撞优化
 
 **简化碰撞形状**：
+
 ```typescript
 // ✅ 使用简单形状
 const chassisShape = new btBoxShape(...)  // 盒子
@@ -405,6 +429,7 @@ const meshShape = new btBvhTriangleMeshShape(...)  // 三角网格
 ```
 
 **静态地形**：
+
 ```typescript
 // 地形使用 btStaticPlaneShape
 const groundShape = new btStaticPlaneShape(btVector3(0, 1, 0), 0)
@@ -414,10 +439,11 @@ groundBody.setMassProps(0, btVector3(0, 0, 0)) // 质量 = 0
 ### 渲染同步
 
 **位置同步**（每帧）：
+
 ```typescript
 // MapView3D.vue
 function syncPhysicsToVisuals() {
-  ammoWorld.getObjects().forEach(obj => {
+  ammoWorld.getObjects().forEach((obj) => {
     if (obj.vehicle) {
       // 同步底盘
       const transform = obj.body.getWorldTransform()
@@ -425,7 +451,7 @@ function syncPhysicsToVisuals() {
       const quat = transform.getRotation()
       obj.mesh.position.set(pos.x(), pos.y(), pos.z())
       obj.mesh.quaternion.set(quat.x(), quat.y(), quat.z(), quat.w())
-      
+
       // 同步轮子（可选，性能考虑可省略）
       for (let i = 0; i < 4; i++) {
         const wheelTransform = obj.vehicle.getWheelTransformWS(i)
@@ -443,11 +469,11 @@ function syncPhysicsToVisuals() {
 ### 物理可视化
 
 **开启调试绘制**：
+
 ```typescript
 const debugDrawer = new Ammo.btDebugDrawer()
 debugDrawer.setDebugMode(
-  Ammo.DebugDrawModes.DBG_DrawWireframe |
-  Ammo.DebugDrawModes.DBG_DrawContactPoints
+  Ammo.DebugDrawModes.DBG_DrawWireframe | Ammo.DebugDrawModes.DBG_DrawContactPoints
 )
 physicsWorld.setDebugDrawer(debugDrawer)
 ```
@@ -455,6 +481,7 @@ physicsWorld.setDebugDrawer(debugDrawer)
 ### 控制台日志
 
 **关键事件**：
+
 ```typescript
 console.log('[Physics] 创建车辆', { mass, position, params })
 console.log('[Physics] 引擎力', engineForce, '转向角', steerValue)
@@ -486,7 +513,7 @@ console.log('[Physics] 车速', velocity.length(), 'm/s')
     <mass>15.0</mass>
     <chassisSize width="0.45" height="0.15" length="0.6"/>
   </Base>
-  
+
   <!-- 电机参数 -->
   <Motor>
     <power>120</power> <!-- W -->
@@ -494,7 +521,7 @@ console.log('[Physics] 车速', velocity.length(), 'm/s')
     <maxRPM>6000</maxRPM>
     <powerPercent>50</powerPercent>
   </Motor>
-  
+
   <!-- 悬挂系统 -->
   <Suspension>
     <stiffness>20.0</stiffness>
@@ -503,20 +530,20 @@ console.log('[Physics] 车速', velocity.length(), 'm/s')
     <restLength>0.1</restLength>
     <maxTravel>0.05</maxTravel>
   </Suspension>
-  
+
   <!-- 轮胎参数 -->
   <Wheels>
     <radius>0.06</radius> <!-- m -->
     <friction>1000.0</friction>
     <rollInfluence>0.1</rollInfluence>
   </Wheels>
-  
+
   <!-- 运动阻尼 -->
   <Damping>
     <linear>0.2</linear>
     <angular>0.5</angular>
   </Damping>
-  
+
   <!-- 控制参数 -->
   <Control>
     <turnSensitivity>50</turnSensitivity>
@@ -525,6 +552,7 @@ console.log('[Physics] 车速', velocity.length(), 'm/s')
 ```
 
 **加载与应用**：
+
 ```typescript
 // 加载配置
 const config = await loadVehiclePhysicsConfig('infantry')
@@ -533,7 +561,7 @@ const config = await loadVehiclePhysicsConfig('infantry')
 ammoWorld.createVehicle(mesh, position, config.mass, robotId, {
   motorPower: config.motor.power,
   motorTorque: config.motor.torque,
-  suspensionStiffness: config.suspension.stiffness,
+  suspensionStiffness: config.suspension.stiffness
   // ... 其他参数
 })
 ```
@@ -545,6 +573,7 @@ ammoWorld.createVehicle(mesh, position, config.mass, robotId, {
 ### 麦克纳姆轮全向移动
 
 **原理**：
+
 ```
 前进：  左前↑ 右前↑ 左后↑ 右后↑
 后退：  左前↓ 右前↓ 左后↓ 右后↓
@@ -555,6 +584,7 @@ ammoWorld.createVehicle(mesh, position, config.mass, robotId, {
 ```
 
 **实现思路**：
+
 ```typescript
 // 根据输入计算各轮子速度
 const speeds = calculateMecanumSpeeds(forward, strafe, turn)
@@ -584,6 +614,7 @@ gimbalPitch += pidPitch.calculate(targetPitch - currentPitch, dt)
 ### 碰撞检测与响应
 
 **子弹碰撞**：
+
 ```typescript
 // 射线检测
 const raycaster = new THREE.Raycaster(barrelPos, barrelDirection)
@@ -599,6 +630,7 @@ if (intersects.length > 0) {
 ### 地形交互
 
 **坡度检测**：
+
 ```typescript
 const groundNormal = getGroundNormal(position)
 const slopeAngle = acos(groundNormal.dot(Vector3(0, 1, 0)))

@@ -11,12 +11,12 @@
 
   <!-- 初始大小配置 - 按照 Map.png 原始比例 (28:15 约 1.867:1) -->
   <size>
-    <width>280px</width>
-    <height>150px</height>
-    <minWidth>224px</minWidth>
-    <minHeight>120px</minHeight>
-    <maxWidth>420px</maxWidth>
-    <maxHeight>225px</maxHeight>
+    <width>420px</width>
+    <height>225px</height>
+    <minWidth>280px</minWidth>
+    <minHeight>150px</minHeight>
+    <maxWidth>560px</maxWidth>
+    <maxHeight>300px</maxHeight>
   </size>
 
   <!-- 功能配置 -->

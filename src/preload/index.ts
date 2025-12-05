@@ -391,6 +391,18 @@ const api: RobotAPI = {
   },
   // --- 结束 ---
 
+  // --- Dashboard 界面配置管理 API ---
+  dashboardConfig: {
+    list: () => ipcRenderer.invoke('dashboard-config:list'),
+    load: (filename: string) => ipcRenderer.invoke('dashboard-config:load', filename),
+    save: (filename: string, content: string) =>
+      ipcRenderer.invoke('dashboard-config:save', filename, content),
+    delete: (filename: string) => ipcRenderer.invoke('dashboard-config:delete', filename),
+    checkPanelUsage: (panelId: string) =>
+      ipcRenderer.invoke('dashboard-config:check-panel-usage', panelId)
+  },
+  // --- 结束 ---
+
   // --- 固定图形管理 API ---
   graphic: {
     getAllCategories: () => ipcRenderer.invoke('graphic:get-all-categories'),

@@ -200,7 +200,7 @@ function decodeMessage(typeName: string, buffer: Uint8Array): object {
   return type.toObject(message, {
     longs: Number,
     enums: String,
-    bytes: Array  // 保持为数组格式，便于后续处理
+    bytes: Array // 保持为数组格式，便于后续处理
   })
 }
 
@@ -536,7 +536,10 @@ function handleIncomingMessage(topic: string, message: Buffer): void {
 
   // 调试：打印原始消息信息
   if (topic.toLowerCase().includes('custom')) {
-    console.log(`[MQTT 原始] topic=${topic}, buffer长度=${message.length}, 前20字节=`, Array.from(message.slice(0, 20)))
+    console.log(
+      `[MQTT 原始] topic=${topic}, buffer长度=${message.length}, 前20字节=`,
+      Array.from(message.slice(0, 20))
+    )
   }
 
   // 使用协议解析模块进行 Protobuf 解析
@@ -886,7 +889,8 @@ function parseModeConfig(
 
   // 解析 CompanionField
   const companionFields: LayoutField[] = []
-  const companionRegex = /<CompanionField\s+index="(\d+)"\s+offset="([^"]+)">([\s\S]*?)<\/CompanionField>/g
+  const companionRegex =
+    /<CompanionField\s+index="(\d+)"\s+offset="([^"]+)">([\s\S]*?)<\/CompanionField>/g
   let companionMatch
   while ((companionMatch = companionRegex.exec(modeContent)) !== null) {
     const offset = parseHexOrInt(companionMatch[2])
@@ -1040,4 +1044,3 @@ function readPrimitiveAtOffset(dataView: DataView, offset: number, type: string)
     return 0
   }
 }
-

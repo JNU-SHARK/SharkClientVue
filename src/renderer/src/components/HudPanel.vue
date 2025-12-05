@@ -1,9 +1,16 @@
 <!-- filepath: e:\desktop\SharkClientVue\shark_client_vue\src\renderer\src\components\HudPanel.vue -->
 <script setup lang="ts">
-import { ref, computed, onUnmounted, reactive, onMounted, nextTick } from 'vue'
+import { ref, computed, onUnmounted, reactive, onMounted, nextTick, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useDashboardStore } from '../store/modules/dashboard'
-import { registerPanel, unregisterPanel, panels } from '../store/panels'
+import {
+  registerPanel,
+  unregisterPanel,
+  registerPanelInfo,
+  unregisterPanelInfo,
+  panels,
+  type PanelPosition
+} from '../store/panels'
 
 const dashboardStore = useDashboardStore()
 const { isHudInteractive } = storeToRefs(dashboardStore)
@@ -153,8 +160,7 @@ const onDrag = (event: MouseEvent): void => {
   let fullyOverlapping = false
   const OVERLAP_TOLERANCE = 20 // 允许的位置差异容差（像素）
 
-  for (const otherPanelRef of panels) {
-    const otherEl = otherPanelRef.value
+  for (const otherEl of panels) {
     // 跳过自身
     if (otherEl === rootEl.value || !otherEl) continue
 
@@ -528,11 +534,7 @@ const ensurePositionMode = (): void => {
 const handleKeyDown = (e: KeyboardEvent): void => {
   // 如果焦点在输入框、文本域或可编辑元素上，不处理键盘事件
   const target = e.target as HTMLElement
-  if (
-    target.tagName === 'INPUT' ||
-    target.tagName === 'TEXTAREA' ||
-    target.isContentEditable
-  ) {
+  if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
     return
   }
 
@@ -563,6 +565,34 @@ const handleKeyDown = (e: KeyboardEvent): void => {
     }
   }
 }
+
+// 获取当前位置
+const getPosition = (): PanelPosition => {
+  return {
+    top: position.top,
+    left: position.left,
+    right: position.right,
+    bottom: position.bottom,
+    width: position.width,
+    height: position.height
+  }
+}
+
+// 设置位置
+const setPosition = (pos: Partial<PanelPosition>): void => {
+  if (pos.top !== undefined) position.top = pos.top
+  if (pos.left !== undefined) position.left = pos.left
+  if (pos.right !== undefined) position.right = pos.right
+  if (pos.bottom !== undefined) position.bottom = pos.bottom
+  if (pos.width !== undefined) position.width = pos.width
+  if (pos.height !== undefined) position.height = pos.height
+}
+
+// 暴露给父组件
+defineExpose({
+  getPosition,
+  setPosition
+})
 
 onMounted(() => {
   Object.assign(position, props.initialStyle)
@@ -595,7 +625,17 @@ onMounted(() => {
     }, 50)
   })
 
-  registerPanel(rootEl)
+  registerPanel(rootEl.value)
+
+  // 注册面板信息（用于配置保存/加载）
+  if (props.title) {
+    registerPanelInfo({
+      id: props.title,
+      title: props.title,
+      getPosition,
+      setPosition
+    })
+  }
 })
 
 const handleContextMenu = (event: MouseEvent): void => {
@@ -607,7 +647,11 @@ const handleContextMenu = (event: MouseEvent): void => {
 onUnmounted(() => {
   stopDrag()
   stopResize()
-  unregisterPanel(rootEl)
+  unregisterPanel(rootEl.value)
+  // 注销面板信息
+  if (props.title) {
+    unregisterPanelInfo(props.title)
+  }
   window.removeEventListener('keydown', handleKeyDown)
 })
 </script>

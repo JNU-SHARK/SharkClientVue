@@ -120,7 +120,11 @@ export class RobotManager {
 
     // 初始化弹道线
     const geometry = new THREE.BufferGeometry()
-    const material = new THREE.LineBasicMaterial({ color: 0x00ff00, transparent: true, opacity: 0.6 })
+    const material = new THREE.LineBasicMaterial({
+      color: 0x00ff00,
+      transparent: true,
+      opacity: 0.6
+    })
     this.trajectoryLine = new THREE.Line(geometry, material)
     this.trajectoryLine.frustumCulled = false // 避免视锥剔除导致消失
     this.trajectoryLine.visible = false
@@ -195,7 +199,7 @@ export class RobotManager {
     // 限制Pitch目标角度（-60度到+60度，增大仰角）
     const maxPitch = Math.PI / 3
     this.gimbalPitchTarget = Math.max(-maxPitch, Math.min(maxPitch, this.gimbalPitchTarget))
-    
+
     // 不在这里应用阻尼，统一在updateGimbalRotation中处理
   }
 
@@ -707,13 +711,13 @@ export class RobotManager {
           let forward = 0
           let strafe = 0
           let turn = 0
-          
+
           if (this.keys.w) forward += 1
           if (this.keys.s) forward -= 1
-          
+
           if (this.keys.a) strafe += 1 // A 左移
           if (this.keys.d) strafe -= 1 // D 右移
-          
+
           if (this.keys.q) turn += 1 // Q 左转
           if (this.keys.e) turn -= 1 // E 右转
 
@@ -829,7 +833,7 @@ export class RobotManager {
           position.copy(hitPoint)
           position.y = groundLevel + 0.001 // 微小偏移避免重复碰撞
           bounceCount++
-          
+
           // 如果反弹后速度太小，停止
           if (velocity.length() < 0.5) {
             break
@@ -877,7 +881,7 @@ export class RobotManager {
       new THREE.Vector3(0, 1, 0),
       robot.mesh.rotation.y
     )
-    
+
     // Right is +X in local space
     const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(
       new THREE.Vector3(0, 1, 0),
@@ -921,12 +925,12 @@ export class RobotManager {
       const damping = 1.0 - this.gimbalMouseDamping
       this.gimbalYawAngle += (this.gimbalYawTarget - this.gimbalYawAngle) * damping
       this.gimbalPitchAngle += (this.gimbalPitchTarget - this.gimbalPitchAngle) * damping
-      
+
       // 底盘跟随云台（PID控制）- 在应用云台旋转之前处理
       if (this.chassisFollowMode === 'angle') {
         // 角度跟随模式：让底盘朝向始终对准云台朝向
         // 目标：底盘旋转 = 云台旋转，即 gimbalYawAngle 应该趋向于 0
-        
+
         // 误差 = 云台相对于底盘的偏转角度
         let error = this.gimbalYawAngle
         while (error > Math.PI) error -= 2 * Math.PI
@@ -934,25 +938,24 @@ export class RobotManager {
 
         // 简化PID：只用比例控制，避免积分和微分项造成震荡
         const output = this.chassisPID_kP * error
-        
+
         // 底盘跟随云台旋转
         robot.mesh.rotation.y += output
         // 同时减少云台角度和目标角度（保持世界朝向不变，避免阻尼抵消）
         this.gimbalYawAngle -= output
         this.gimbalYawTarget -= output
-        
       } else if (this.chassisFollowMode === 'speed') {
         // 速度跟随模式
         let error = this.gimbalYawAngle
         while (error > Math.PI) error -= 2 * Math.PI
         while (error < -Math.PI) error += 2 * Math.PI
-        
-        const output = error * this.chassisPID_kP * 0.5  // 速度模式用更小的系数
+
+        const output = error * this.chassisPID_kP * 0.5 // 速度模式用更小的系数
         robot.mesh.rotation.y += output
         this.gimbalYawAngle -= output
         this.gimbalYawTarget -= output
       }
-      
+
       // 应用Yaw旋转（绕Y轴）
       gimbalYaw.rotation.y = this.gimbalYawAngle
 
@@ -1022,7 +1025,7 @@ export class RobotManager {
       // ========== 第一人称：从准星位置（枪管上方）看出去 ==========
       // 目标：确保能看到枪管。
       // 策略：将相机放置在云台中心后上方，而不是枪口位置。
-      
+
       // 获取云台Pitch轴的世界位置作为基准点
       const pivotPos = new THREE.Vector3()
       if (gimbalPitch) {
@@ -1034,8 +1037,10 @@ export class RobotManager {
       // 计算相机偏移：相对于枪口方向
       // 后退 0.3m，向上 0.15m
       const backOffset = barrelDirection.clone().multiplyScalar(-0.3)
-      const upOffset = new THREE.Vector3(0, 1, 0).applyQuaternion(barrelQuaternion).multiplyScalar(0.15)
-      
+      const upOffset = new THREE.Vector3(0, 1, 0)
+        .applyQuaternion(barrelQuaternion)
+        .multiplyScalar(0.15)
+
       const targetPos = pivotPos.clone().add(backOffset).add(upOffset)
 
       this.camera.position.lerp(targetPos, 0.5) // 快速跟随
@@ -1047,43 +1052,46 @@ export class RobotManager {
     } else {
       // ========== 第三人称：跟随底盘 (TPS 风格) ==========
       // 重构逻辑：相机跟随底盘方向，但允许鼠标控制云台
-      
+
       // 1. 确定旋转中心 (Pivot Point)
       // 使用云台位置作为旋转中心，稍微抬高一点
       const pivotPos = robot.mesh.position.clone().add(new THREE.Vector3(0, 0.5, 0))
-      
+
       // 2. 计算目标偏航角 (Yaw) - 参考底盘方向
       const targetYaw = robot.mesh.rotation.y
-      
+
       // 平滑插值 Yaw
       let diff = targetYaw - this.currentCameraYaw
       while (diff > Math.PI) diff -= 2 * Math.PI
       while (diff < -Math.PI) diff += 2 * Math.PI
       this.currentCameraYaw += diff * 0.1 // 降低跟随速度，使其更平滑
-      
+
       // 3. 计算相机位置 (Spherical Coordinates)
       const distance = 3.0 // 相机距离
       const heightOffset = 1.2 // 额外的垂直偏移
-      
+
       // 计算相机相对于 Pivot 的偏移向量 (始终在底盘后方)
       const offset = new THREE.Vector3(0, 0, distance)
-      
+
       // 应用 Yaw (绕 Y 轴) - 跟随底盘
       offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), this.currentCameraYaw)
-      
+
       // 最终相机位置 = Pivot + Offset
-      const camPos = pivotPos.clone().add(offset).add(new THREE.Vector3(0, heightOffset, 0))
-      
+      const camPos = pivotPos
+        .clone()
+        .add(offset)
+        .add(new THREE.Vector3(0, heightOffset, 0))
+
       // 防止相机穿地
       if (camPos.y < 0.2) camPos.y = 0.2
-      
+
       this.camera.position.lerp(camPos, 0.2)
-      
+
       // 4. 相机看向：始终看向机器人前方远处 (底盘前方)
       // 计算视线方向
       const viewDir = new THREE.Vector3(0, 0, -1)
       viewDir.applyAxisAngle(new THREE.Vector3(0, 1, 0), this.currentCameraYaw)
-      
+
       const lookTarget = this.camera.position.clone().add(viewDir.multiplyScalar(100))
       this.camera.lookAt(lookTarget)
     }

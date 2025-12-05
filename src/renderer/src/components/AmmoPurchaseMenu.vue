@@ -123,6 +123,11 @@ function closeMenu(): void {
           </span>
           <span v-else> 选择购买数量，双击确认 </span>
         </div>
+
+        <!-- 底部按键提示 -->
+        <div class="key-hint-footer">
+          <span>按 <kbd>B</kbd> 关闭菜单</span>
+        </div>
       </div>
     </div>
   </Transition>
@@ -333,6 +338,36 @@ function closeMenu(): void {
 .modal-close-btn:hover {
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
+}
+
+/* 底部按键提示 */
+.key-hint-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  color: #64748b;
+}
+
+.key-hint-footer kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 
 /* 过渡动画 */

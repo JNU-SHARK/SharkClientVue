@@ -2,15 +2,15 @@
   <div class="level-indicator" :title="`等级 ${currentLevel}`">
     <div class="chevron-stack">
       <!-- 堆叠显示 V 形图标，数量代表等级 -->
-      <svg 
-        v-for="i in Math.min(3, Math.max(1, currentLevel))" 
+      <svg
+        v-for="i in Math.min(3, Math.max(1, currentLevel))"
         :key="i"
         class="chevron-icon"
-        viewBox="0 0 24 24" 
-        fill="none" 
-        stroke="currentColor" 
-        stroke-width="4" 
-        stroke-linecap="round" 
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="4"
+        stroke-linecap="round"
         stroke-linejoin="round"
         :style="{ marginTop: i > 1 ? '-14px' : '0' }"
       >
@@ -56,8 +56,6 @@ withDefaults(defineProps<Props>(), {
 .chevron-icon {
   width: 16px;
   height: 16px;
-  filter: drop-shadow(0 1px 2px rgba(0,0,0,0.8));
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
 }
 </style>
-
-

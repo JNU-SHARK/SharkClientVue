@@ -469,19 +469,19 @@ const generateMqttOptions = (): Array<{ label: string; value: string; descriptio
   // ==================== 科技核心状态 (TechCoreMotionStateSync) ====================
   // 注意：此数据需要从 mqttDataStore 中添加对应字段
   // TODO: 在 mqtt_data.ts 中添加 techCoreStatus 字段
-  
+
   // ==================== 性能体系状态 (RobotPerformanceSelectionSync) ====================
   // 注意：此数据已包含在 RobotStaticStatus 中
   // performance_system_shooter 和 performance_system_chassis
-  
+
   // ==================== 英雄部署模式状态 (DeployModeStatusSync) ====================
   // 注意：此数据需要从 mqttDataStore 中添加对应字段
   // TODO: 在 mqtt_data.ts 中添加 deployModeStatus 字段
-  
+
   // ==================== 飞镖目标状态 (DartSelectTargetStatusSync) ====================
   // 注意：此数据需要从 mqttDataStore 中添加对应字段
   // TODO: 在 mqtt_data.ts 中添加 dartTargetStatus 字段
-  
+
   // ==================== 机器人受伤统计 (RobotInjuryStat) ====================
   mqttDataStore.allRobots.forEach((robot) => {
     const injuryStat = mqttDataStore.injuryStats.get(robot.robotId)

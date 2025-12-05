@@ -34,7 +34,7 @@ const statusItems = computed(() => {
   const s = props.moduleStatus
   // 默认全红(0)
   const defaultStatus = 0
-  
+
   if (!s) {
     // 如果没有数据，显示默认列表（全红）
     return [

@@ -7,9 +7,9 @@ const AIR_DENSITY = 1.205 // 空气密度 (kg/m³) at 20°C, 室内标准值
  * 弹丸基本物理属性（用于轨迹计算）
  */
 export interface ProjectileProperties {
-  mass: number           // 质量 (kg)
-  radius: number         // 半径 (m)
-  area: number           // 迎风面积 (m²)
+  mass: number // 质量 (kg)
+  radius: number // 半径 (m)
+  area: number // 迎风面积 (m²)
   dragCoefficient: number // 空气阻力系数
 }
 
@@ -17,7 +17,7 @@ export interface ProjectileProperties {
  * 弹丸碰撞物理属性（用于 Ammo.js 物理模拟）
  */
 export interface ProjectileCollisionProperties {
-  restitution: number    // 恢复系数（弹性）
+  restitution: number // 恢复系数（弹性）
   staticFriction: number // 静摩擦系数
   dynamicFriction: number // 动摩擦系数
   rollingFriction: number // 滚动摩擦系数
@@ -28,20 +28,20 @@ export interface ProjectileCollisionProperties {
  * 基于坑洼表面硬橡胶球（邵氏90A）实测数据
  */
 export const AMMO_42MM: ProjectileProperties = {
-  mass: 0.0445,           // 44.5g 实测质量
-  radius: 0.021,          // 42mm / 2 = 21mm
-  area: 1.385e-3,         // 迎风面积 π×(0.021)² ≈ 1.385e-3 m²
-  dragCoefficient: 0.40   // 坑洼表面湍流边界层，比光滑球(0.52)降低23%
+  mass: 0.0445, // 44.5g 实测质量
+  radius: 0.021, // 42mm / 2 = 21mm
+  area: 1.385e-3, // 迎风面积 π×(0.021)² ≈ 1.385e-3 m²
+  dragCoefficient: 0.4 // 坑洼表面湍流边界层，比光滑球(0.52)降低23%
 }
 
 /**
  * 42mm 弹丸碰撞参数
  */
 export const AMMO_42MM_COLLISION: ProjectileCollisionProperties = {
-  restitution: 0.49,      // 坑洼表面碰撞吸能，略低于光滑球(0.5)
-  staticFriction: 0.38,   // 坑洼增加粗糙度，比光滑球(0.35)提升8%
-  dynamicFriction: 0.28,  // 滑动摩擦增益，比光滑球(0.25)提升12%
-  rollingFriction: 0.020  // 坑洼增加滚动阻力，比光滑球(0.015)略高
+  restitution: 0.49, // 坑洼表面碰撞吸能，略低于光滑球(0.5)
+  staticFriction: 0.38, // 坑洼增加粗糙度，比光滑球(0.35)提升8%
+  dynamicFriction: 0.28, // 滑动摩擦增益，比光滑球(0.25)提升12%
+  rollingFriction: 0.02 // 坑洼增加滚动阻力，比光滑球(0.015)略高
 }
 
 /**
@@ -62,8 +62,8 @@ export const AMMO_17MM: ProjectileProperties = {
  */
 export const AMMO_17MM_COLLISION: ProjectileCollisionProperties = {
   restitution: 0.58, // 邵氏90A TPU 中等弹性，e=√0.34≈0.58
-  staticFriction: 0.40, // TPU 表面摩擦力比硬橡胶略高
-  dynamicFriction: 0.30, // 滑动摩擦，符合 TPU 滑动特性
+  staticFriction: 0.4, // TPU 表面摩擦力比硬橡胶略高
+  dynamicFriction: 0.3, // 滑动摩擦，符合 TPU 滑动特性
   rollingFriction: 0.025 // 抑制无意义滚动，提升轨迹稳定性
 }
 
@@ -78,7 +78,7 @@ export function calculateAerodynamicForce(
   properties: ProjectileProperties = AMMO_42MM
 ): THREE.Vector3 {
   const speed = velocity.length()
-  
+
   // 如果速度极小，忽略阻力
   if (speed < 0.1) {
     return new THREE.Vector3(0, 0, 0)
@@ -87,12 +87,12 @@ export function calculateAerodynamicForce(
   // 1. 计算阻力 (Drag Force)
   // Fd = 0.5 * rho * v^2 * Cd * A
   // 方向与速度相反
-  
+
   const Cd = properties.dragCoefficient
   const area = properties.area
 
   const dragMagnitude = 0.5 * AIR_DENSITY * (speed * speed) * Cd * area
-  
+
   const dragForce = velocity.clone().normalize().multiplyScalar(-dragMagnitude)
 
   return dragForce

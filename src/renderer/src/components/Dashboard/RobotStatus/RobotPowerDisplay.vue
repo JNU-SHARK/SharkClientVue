@@ -37,10 +37,7 @@
         <div class="mini-label">底盘</div>
         <div class="mini-bar-container">
           <div class="energy-track">
-            <div
-              class="energy-fill chassis-fill"
-              :style="{ width: chassisPercent + '%' }"
-            ></div>
+            <div class="energy-fill chassis-fill" :style="{ width: chassisPercent + '%' }"></div>
           </div>
         </div>
         <div class="mini-text">{{ currentChassisEnergy.toFixed(0) }}J</div>

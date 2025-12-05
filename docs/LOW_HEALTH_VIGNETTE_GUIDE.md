@@ -27,9 +27,7 @@
 ```typescript
 // 根据选择的队伍获取机器人列表
 const team = selectedTeam || 'red'
-const robotList = team === 'red' 
-  ? mqttDataStore.redRobotList 
-  : mqttDataStore.blueRobotList
+const robotList = team === 'red' ? mqttDataStore.redRobotList : mqttDataStore.blueRobotList
 
 // 计算血量百分比
 const robot = robotList[0]
@@ -44,16 +42,16 @@ const healthPercent = (robot.currentHealth / robot.maxHealth) * 100
 const currentRobotHealthPercentage = computed(() => {
   const team = selectedTeam || 'red'
   const robotList = team === 'red' ? mqttDataStore.redRobotList : mqttDataStore.blueRobotList
-  
+
   if (robotList.length === 0) {
-    return 100  // 无数据时返回满血，避免误触发
+    return 100 // 无数据时返回满血，避免误触发
   }
-  
+
   const robot = robotList[0]
   if (!robot || robot.maxHealth <= 0) {
     return 100
   }
-  
+
   return (robot.currentHealth / robot.maxHealth) * 100
 })
 ```
@@ -63,15 +61,15 @@ const currentRobotHealthPercentage = computed(() => {
 ```typescript
 const lowHealthVignetteOpacity = computed(() => {
   const healthPercent = currentRobotHealthPercentage.value
-  
+
   if (healthPercent >= 50) {
-    return 0  // 无渐晕
+    return 0 // 无渐晕
   } else if (healthPercent >= 25) {
     // 25-50% 血量：线性插值 0 -> 0.3
-    return (50 - healthPercent) / 25 * 0.3
+    return ((50 - healthPercent) / 25) * 0.3
   } else {
     // 0-25% 血量：线性插值 0.3 -> 0.6
-    return 0.3 + (25 - healthPercent) / 25 * 0.3
+    return 0.3 + ((25 - healthPercent) / 25) * 0.3
   }
 })
 ```
@@ -120,7 +118,7 @@ const isLowHealthCritical = computed(() => currentRobotHealthPercentage.value < 
     rgba(139, 0, 0, var(--vignette-opacity)) 100%
   );
   transition: opacity 0.5s ease-in-out;
-  transform: translateZ(0);  /* GPU 加速 */
+  transform: translateZ(0); /* GPU 加速 */
   will-change: opacity;
 }
 
@@ -130,7 +128,8 @@ const isLowHealthCritical = computed(() => currentRobotHealthPercentage.value < 
 }
 
 @keyframes health-pulse {
-  0%, 100% {
+  0%,
+  100% {
     opacity: 0.9;
   }
   50% {
@@ -160,7 +159,7 @@ const isLowHealthCritical = computed(() => currentRobotHealthPercentage.value < 
 
 1. **启动应用**: `npm run dev`
 2. **连接 MQTT**: 配置 MQTT Broker 地址并连接
-3. **模拟血量变化**: 
+3. **模拟血量变化**:
    - 通过 MQTT 发布 `RobotDynamicStatus` 消息
    - 修改 `currentHealth` 字段（例如：600 → 300 → 100 → 50）
 4. **观察效果**:
@@ -175,7 +174,7 @@ const isLowHealthCritical = computed(() => currentRobotHealthPercentage.value < 
 ```typescript
 // 临时测试：固定返回 20% 血量
 const currentRobotHealthPercentage = computed(() => {
-  return 20  // 强制触发临界状态
+  return 20 // 强制触发临界状态
 })
 ```
 

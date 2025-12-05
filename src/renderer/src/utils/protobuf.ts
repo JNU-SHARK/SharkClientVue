@@ -143,7 +143,7 @@ class ProtobufWriter {
 
 /**
  * 编码 CustomDataBlock (所有数据在一个大块中)
- * 
+ *
  * 智能拼合策略：
  * - FLAG(1bit), INT8(8bit), INT16(16bit) 自动拼合到 int32 字段中
  * - 其他类型单独占用一个字段
@@ -151,22 +151,22 @@ class ProtobufWriter {
  */
 export function encodeCustomDataBlock(blocks: DataBlock[]): Uint8Array {
   const writer = new ProtobufWriter()
-  
+
   let fieldNumber = 1
   let currentPackedValue = 0
   let currentBitOffset = 0
   let hasPackedData = false
-  
+
   // 数据类型位大小映射
   const typeSizes: Record<number, number> = {
-    0: 1,  // FLAG
-    2: 8,  // INT8
-    3: 16  // INT16
+    0: 1, // FLAG
+    2: 8, // INT8
+    3: 16 // INT16
   }
 
   for (const block of blocks) {
     const bitSize = typeSizes[block.dataType]
-    
+
     if (bitSize) {
       // 可拼合类型
       // 检查是否需要刷新当前桶
@@ -178,7 +178,7 @@ export function encodeCustomDataBlock(blocks: DataBlock[]): Uint8Array {
           hasPackedData = false
         }
       }
-      
+
       // 处理值
       let value = 0
       if (block.dataType === 0) {
@@ -186,17 +186,16 @@ export function encodeCustomDataBlock(blocks: DataBlock[]): Uint8Array {
       } else {
         value = Number(block.value)
       }
-      
+
       // 掩码处理（确保只取低位）
       // 注意：JS位运算会自动转换为32位整数
       const mask = (1 << bitSize) - 1
       value = value & mask
-      
+
       // 拼合
-      currentPackedValue |= (value << currentBitOffset)
+      currentPackedValue |= value << currentBitOffset
       currentBitOffset += bitSize
       hasPackedData = true
-      
     } else {
       // 不可拼合类型，先刷新之前的拼合块
       if (hasPackedData) {
@@ -205,7 +204,7 @@ export function encodeCustomDataBlock(blocks: DataBlock[]): Uint8Array {
         currentBitOffset = 0
         hasPackedData = false
       }
-      
+
       // 写入单独字段
       switch (block.dataType) {
         case 1: // UINT
@@ -248,7 +247,7 @@ export function encodeCustomDataBlock(blocks: DataBlock[]): Uint8Array {
       }
     }
   }
-  
+
   // 刷新最后残留的拼合块
   if (hasPackedData) {
     writer.writeSint32(fieldNumber++, currentPackedValue)
@@ -256,4 +255,3 @@ export function encodeCustomDataBlock(blocks: DataBlock[]): Uint8Array {
 
   return writer.finish()
 }
-

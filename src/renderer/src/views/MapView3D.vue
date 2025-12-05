@@ -782,7 +782,9 @@
           </div>
           <div class="info-item">
             <span class="info-label">FPS:</span>
-            <span class="info-value" :class="currentFPS < 30 ? 'warning' : ''">{{ currentFPS }}</span>
+            <span class="info-value" :class="currentFPS < 30 ? 'warning' : ''">{{
+              currentFPS
+            }}</span>
           </div>
           <div class="info-item">
             <span class="info-label">Draw Calls:</span>
@@ -861,14 +863,17 @@
         <!-- 电机参数 -->
         <div class="control-section">
           <h3 class="section-title">发射系统</h3>
-          
+
           <!-- Ammo Type Selector -->
-          <div class="control-item" style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+          <div
+            class="control-item"
+            style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px"
+          >
             <button
               @click="drivingSettings.ammoType = '42mm'"
               :class="['mode-btn', { active: drivingSettings.ammoType === '42mm' }]"
               tabindex="-1"
-              style="flex: 1;"
+              style="flex: 1"
             >
               42mm
             </button>
@@ -876,7 +881,7 @@
               @click="drivingSettings.ammoType = '17mm'"
               :class="['mode-btn', { active: drivingSettings.ammoType === '17mm' }]"
               tabindex="-1"
-              style="flex: 1;"
+              style="flex: 1"
             >
               17mm
             </button>
@@ -1368,7 +1373,7 @@ const drivingSettings = ref({
 
   // === 云台控制参数 ===
   gimbalMouseDamping: 0.15, // 云台鼠标阻尼 (0-1，值越大越平滑)
-  
+
   // === 辅助功能 ===
   showTrajectory: false // 显示弹道线
 })
@@ -1532,7 +1537,7 @@ function initScene(): void {
     // 1. 创建核心对象（最快速度）
     scene = new THREE.Scene()
     scene.background = new THREE.Color(0x0a0e1a)
-    
+
     // 获取尺寸
     const width = canvasContainer.value.clientWidth
     const height = canvasContainer.value.clientHeight
@@ -1543,7 +1548,7 @@ function initScene(): void {
     camera.lookAt(0, 0, 0)
 
     // 3. 创建渲染器（优化设置）
-    renderer = new THREE.WebGLRenderer({ 
+    renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: false, // 不需要透明度，提升性能
       powerPreference: 'high-performance', // 使用高性能GPU
@@ -1602,7 +1607,7 @@ function initScene(): void {
     setTimeout(() => {
       // 添加雾效
       scene.fog = new THREE.Fog(0x0a0e1a, 50, 200)
-      
+
       // 添加辅助对象
       if (sceneSettings.value.showGrid) {
         addGrid()
@@ -1610,7 +1615,7 @@ function initScene(): void {
       if (sceneSettings.value.showAxes) {
         addAxes()
       }
-      
+
       console.log('[MapView3D] 辅助元素加载完成')
     }, 100)
 
@@ -1631,7 +1636,7 @@ function addLightsOptimized(): void {
   const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8)
   directionalLight.position.set(10, 20, 10)
   directionalLight.castShadow = true
-  
+
   // 优化阴影设置
   directionalLight.shadow.camera.left = -20
   directionalLight.shadow.camera.right = 20
@@ -1718,7 +1723,7 @@ async function loadModel(): Promise<void> {
   // 配置 DRACO 解码器（优化配置）
   const dracoLoader = new DRACOLoader()
   dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/')
-  dracoLoader.setDecoderConfig({ 
+  dracoLoader.setDecoderConfig({
     type: 'js' // 使用 JS 解码器，比 WASM 启动快
   })
   // 预加载解码器
@@ -1773,7 +1778,7 @@ async function loadModel(): Promise<void> {
       loadingMessage.value = '正在优化模型...'
 
       // 新模型已经是正确朝向，无需旋转
-      
+
       // 快速边界框计算（不遍历所有子对象，只用根对象）
       const box = new THREE.Box3()
       box.setFromObject(model)
@@ -1795,7 +1800,7 @@ async function loadModel(): Promise<void> {
       // 立即添加到场景（关键：尽快显示）
       scene.add(model)
       console.log('[MapView3D] 模型已添加到场景')
-      
+
       // 立即结束加载状态（让用户能看到模型）
       loadingStatus.value = '已加载'
       loadingStatusClass.value = 'status-success'
@@ -1804,7 +1809,7 @@ async function loadModel(): Promise<void> {
       // 后台异步优化：几何体合并、材质优化
       setTimeout(() => {
         console.log('[MapView3D] 开始后台优化...')
-        
+
         // 收集所有需要处理的mesh
         const meshes: THREE.Mesh[] = []
         if (model) {
@@ -1812,7 +1817,7 @@ async function loadModel(): Promise<void> {
             if ((child as THREE.Mesh).isMesh) {
               const mesh = child as THREE.Mesh
               meshes.push(mesh)
-              
+
               // 优化材质：禁用不必要的特性
               if (mesh.material) {
                 const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
@@ -1833,10 +1838,10 @@ async function loadModel(): Promise<void> {
         // 分批设置阴影（每批20个，提高效率）
         const batchSize = 20
         let processedCount = 0
-        
+
         const processBatch = (startIndex: number) => {
           const endIndex = Math.min(startIndex + batchSize, meshes.length)
-          
+
           for (let i = startIndex; i < endIndex; i++) {
             meshes[i].castShadow = true
             meshes[i].receiveShadow = true
@@ -1868,8 +1873,7 @@ async function loadModel(): Promise<void> {
     if (error instanceof Error) {
       detailedError += ` 错误: ${error.message}`
     }
-    detailedError +=
-      '\n\n请确保文件 rmuc2026.glb 存在于 resources/models/map/ 目录下。'
+    detailedError += '\n\n请确保文件 rmuc2026.glb 存在于 resources/models/map/ 目录下。'
 
     loadingStatus.value = '加载失败'
     loadingStatusClass.value = 'status-error'
@@ -1969,10 +1973,10 @@ function applyLowPerformanceSettings(): void {
 
   // 降低阴影质量
   renderer.shadowMap.enabled = false
-  
+
   // 降低抗锯齿
   renderer.setPixelRatio(1)
-  
+
   // 简化材质
   scene.traverse((object) => {
     if (object instanceof THREE.Mesh) {
@@ -1994,7 +1998,7 @@ function applyNormalPerformanceSettings(): void {
 
   // 恢复阴影
   renderer.shadowMap.enabled = sceneSettings.value.shadows
-  
+
   // 恢复抗锯齿
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
 
@@ -2011,7 +2015,7 @@ function updatePerformanceStats(): void {
   performanceStats.value = {
     drawCalls: info.render.calls,
     triangles: info.render.triangles,
-    memoryMB: (performance as any).memory?.usedJSHeapSize 
+    memoryMB: (performance as any).memory?.usedJSHeapSize
       ? Math.round((performance as any).memory.usedJSHeapSize / 1024 / 1024)
       : 0
   }
@@ -3275,27 +3279,32 @@ async function saveMapConfig(): Promise<void> {
     // 计算边界中心偏移量（用于自动对齐到世界原点）
     let offsetX = 0
     let offsetZ = 0
-    
+
     if (boundarySettings.value.corners.length > 0) {
       const corners = boundarySettings.value.corners
-      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
-      
-      corners.forEach(c => {
+      let minX = Infinity,
+        maxX = -Infinity,
+        minZ = Infinity,
+        maxZ = -Infinity
+
+      corners.forEach((c) => {
         minX = Math.min(minX, c.x)
         maxX = Math.max(maxX, c.x)
         minZ = Math.min(minZ, c.z)
         maxZ = Math.max(maxZ, c.z)
       })
-      
+
       // 计算中心点
       const centerX = (minX + maxX) / 2
       const centerZ = (minZ + maxZ) / 2
-      
+
       // 偏移量 = -中心点 (将中心移动到原点)
       offsetX = -centerX
       offsetZ = -centerZ
-      
-      console.log(`[MapView3D] 自动对齐地图中心，偏移量: X=${offsetX.toFixed(2)}, Z=${offsetZ.toFixed(2)}`)
+
+      console.log(
+        `[MapView3D] 自动对齐地图中心，偏移量: X=${offsetX.toFixed(2)}, Z=${offsetZ.toFixed(2)}`
+      )
     }
 
     // 准备围墙数据（应用偏移）
@@ -3307,7 +3316,7 @@ async function saveMapConfig(): Promise<void> {
         wallOpacity: boundarySettings.value.wallOpacity
       })
     )
-    
+
     if (boundaryData.corners) {
       boundaryData.corners.forEach((c: any) => {
         c.x += offsetX
@@ -3543,7 +3552,7 @@ function stopPhysics(): void {
     ammoWorld.cleanup()
     ammoWorld = null
   }
-  
+
   // 清空物理围墙列表
   boundaryPhysicsBodies = []
 
@@ -3684,7 +3693,7 @@ function handleShooting(_event: MouseEvent): void {
 
   // 获取机器人位置和旋转
   const robotMesh = robotObj.mesh
-  
+
   // 获取云台和枪管
   const gimbalYaw = robotMesh.getObjectByName('gimbal_yaw')
   const gimbalPitch = gimbalYaw?.getObjectByName('gimbal_pitch')
@@ -3714,11 +3723,16 @@ function handleShooting(_event: MouseEvent): void {
 
   // 根据弹丸类型选择物理参数和碰撞参数
   const ammoType = drivingSettings.value.ammoType === '42mm' ? AMMO_42MM : AMMO_17MM
-  const collisionType = drivingSettings.value.ammoType === '42mm' ? AMMO_42MM_COLLISION : AMMO_17MM_COLLISION
+  const collisionType =
+    drivingSettings.value.ammoType === '42mm' ? AMMO_42MM_COLLISION : AMMO_17MM_COLLISION
 
   // 发射
   ammoWorld.shootProjectile(muzzlePos, velocity, scene, ammoType, collisionType)
-  console.log('[MapView3D] 发射弹丸', { pos: muzzlePos, vel: velocity, type: drivingSettings.value.ammoType })
+  console.log('[MapView3D] 发射弹丸', {
+    pos: muzzlePos,
+    vel: velocity,
+    type: drivingSettings.value.ammoType
+  })
 }
 
 /**
@@ -3926,10 +3940,10 @@ function onKeyDown(event: KeyboardEvent): void {
   if (isInputElement) {
     // 如果是 ESC，允许退出驾驶模式
     if (event.key === 'Escape') {
-       // let it pass to the ESC handler below
+      // let it pass to the ESC handler below
     } else {
-       console.log('[MapView3D] 忽略输入框按键')
-       return
+      console.log('[MapView3D] 忽略输入框按键')
+      return
     }
   }
 
@@ -4095,7 +4109,7 @@ onUnmounted(() => {
         if (obj.geometry) obj.geometry.dispose()
         if (obj.material) {
           if (Array.isArray(obj.material)) {
-            obj.material.forEach(m => m.dispose())
+            obj.material.forEach((m) => m.dispose())
           } else {
             obj.material.dispose()
           }
@@ -4123,7 +4137,7 @@ onUnmounted(() => {
 
   // 清理删除模式高亮指示器
   removeDeleteHighlight()
-  
+
   console.log('[性能] 3D场景资源已清理')
 })
 </script>

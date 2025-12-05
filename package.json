@@ -1,7 +1,7 @@
 {
   "name": "shark_client_vue",
   "productName": "SharkClient",
-  "version": "1.2.0",
+  "version": "1.5.0-dev",
   "description": "SharkClient",
   "main": "./out/main/index.js",
   "author": "example.com",

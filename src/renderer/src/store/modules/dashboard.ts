@@ -90,6 +90,7 @@ export const useDashboardStore = defineStore('dashboard', () => {
   const isSettingsVisible = ref(false)
   const isCrosshairSettingsVisible = ref(false)
   const isAmmoPurchaseVisible = ref(false)
+  const isRemoteAmmoPurchaseVisible = ref(false)
   const activeTab = ref<TabType>('video')
   const isHudInteractive = ref(false)
   const isDrawingMode = ref(false)
@@ -845,6 +846,7 @@ export const useDashboardStore = defineStore('dashboard', () => {
     isSettingsVisible,
     isCrosshairSettingsVisible,
     isAmmoPurchaseVisible,
+    isRemoteAmmoPurchaseVisible,
     activeTab,
     isHudInteractive,
     isDrawingMode,

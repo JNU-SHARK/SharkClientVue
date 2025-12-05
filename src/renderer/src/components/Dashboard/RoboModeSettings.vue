@@ -230,7 +230,7 @@ const sendPerformanceCommand = async (): Promise<void> => {
 
     if (window.api?.mqtt?.publish) {
       await window.api.mqtt.publish({
-        topic: 'robot/performance_selection_command',
+        topic: 'RobotPerformanceSelectionCommand',
         messageType: 'RobotPerformanceSelectionCommand',
         payload: {
           shooter: performanceSelection.value.shooter,

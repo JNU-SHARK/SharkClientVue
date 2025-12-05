@@ -11,7 +11,8 @@ import fs, {
   watch,
   unlinkSync,
   renameSync,
-  mkdirSync
+  mkdirSync,
+  statSync
 } from 'fs'
 import yaml from 'js-yaml'
 import { spawn, spawnSync, ChildProcess } from 'child_process'
@@ -106,6 +107,7 @@ interface RobotMapping {
   type: string
   team: string
   number: number
+  id: number // 唯一ID，由用户预先与服务器协商确定
 }
 
 interface RobotConfigFile {
@@ -580,7 +582,7 @@ function createWindow(): void {
         event.preventDefault()
       }
     }
-    
+
     // F11 或可能的媒体键: 全屏切换（仅当启用时）
     if (input.type === 'keyDown' && (input.key === 'F11' || input.code === 'F11')) {
       if (isF11Enabled && mainWindow && !mainWindow.isDestroyed()) {
@@ -640,12 +642,7 @@ function createWindow(): void {
 
   ipcMain.handle('vehicle-physics:list', async () => {
     try {
-      const configDir = path.join(
-        app.getPath('userData'),
-        '..',
-        'resources',
-        'VehiclePhysics'
-      )
+      const configDir = path.join(app.getPath('userData'), '..', 'resources', 'VehiclePhysics')
       const files = fs.readdirSync(configDir).filter((f) => f.endsWith('.xml'))
       const configs: Array<{ id: string; name: string }> = []
 
@@ -1267,6 +1264,117 @@ message CustomDataBlock {
     }
   })
 
+  // --- Dashboard 界面配置管理 IPC ---
+  const dashboardConfigPath = join(__dirname, '../../resources/DashboardConfig')
+
+  // 确保目录存在
+  if (!existsSync(dashboardConfigPath)) {
+    mkdirSync(dashboardConfigPath, { recursive: true })
+  }
+
+  // 获取所有界面配置列表
+  ipcMain.handle('dashboard-config:list', () => {
+    try {
+      if (!existsSync(dashboardConfigPath)) {
+        return { success: true, configs: [] }
+      }
+      const files = readdirSync(dashboardConfigPath).filter((file) => file.endsWith('.xml'))
+      const configs = files.map((file) => {
+        const filePath = join(dashboardConfigPath, file)
+        const content = readFileSync(filePath, 'utf-8')
+        // 解析配置名称
+        const nameMatch = content.match(/<name>(.*?)<\/name>/)
+        const name = nameMatch ? nameMatch[1] : file.replace('.xml', '')
+        // 获取文件修改时间
+        const stats = statSync(filePath)
+        return {
+          filename: file,
+          name,
+          modifiedAt: stats.mtime.toISOString()
+        }
+      })
+      return { success: true, configs }
+    } catch (error) {
+      console.error('[Main] 读取界面配置列表失败:', error)
+      return { success: false, configs: [], error: String(error) }
+    }
+  })
+
+  // 加载指定界面配置
+  ipcMain.handle('dashboard-config:load', (_event, filename: string) => {
+    try {
+      if (!filename.endsWith('.xml')) filename += '.xml'
+      const filePath = join(dashboardConfigPath, filename)
+      if (!existsSync(filePath)) {
+        return { success: false, error: 'Config file not found' }
+      }
+      const content = readFileSync(filePath, 'utf-8')
+      return { success: true, content }
+    } catch (error) {
+      console.error('[Main] 加载界面配置失败:', error)
+      return { success: false, error: String(error) }
+    }
+  })
+
+  // 保存界面配置
+  ipcMain.handle('dashboard-config:save', (_event, filename: string, content: string) => {
+    try {
+      if (!filename.endsWith('.xml')) filename += '.xml'
+      const filePath = join(dashboardConfigPath, filename)
+      writeFileSync(filePath, content, 'utf-8')
+      console.log(`[Main] 保存界面配置: ${filename}`)
+      return { success: true }
+    } catch (error) {
+      console.error('[Main] 保存界面配置失败:', error)
+      return { success: false, error: String(error) }
+    }
+  })
+
+  // 删除界面配置
+  ipcMain.handle('dashboard-config:delete', (_event, filename: string) => {
+    try {
+      if (!filename.endsWith('.xml')) filename += '.xml'
+      const filePath = join(dashboardConfigPath, filename)
+      if (!existsSync(filePath)) {
+        return { success: false, error: 'Config file not found' }
+      }
+      unlinkSync(filePath)
+      console.log(`[Main] 删除界面配置: ${filename}`)
+      return { success: true }
+    } catch (error) {
+      console.error('[Main] 删除界面配置失败:', error)
+      return { success: false, error: String(error) }
+    }
+  })
+
+  // 检查窗口是否被其他配置使用
+  ipcMain.handle('dashboard-config:check-panel-usage', (_event, panelId: string) => {
+    try {
+      if (!existsSync(dashboardConfigPath)) {
+        return { success: true, usedBy: [] }
+      }
+      const files = readdirSync(dashboardConfigPath).filter((file) => file.endsWith('.xml'))
+      const usedBy: Array<{ filename: string; name: string }> = []
+
+      for (const file of files) {
+        const filePath = join(dashboardConfigPath, file)
+        const content = readFileSync(filePath, 'utf-8')
+        // 检查配置中是否包含该面板ID
+        if (content.includes(`id="${panelId}"`) || content.includes(`panelId="${panelId}"`)) {
+          const nameMatch = content.match(/<name>(.*?)<\/name>/)
+          const name = nameMatch ? nameMatch[1] : file.replace('.xml', '')
+          usedBy.push({ filename: file, name })
+        }
+      }
+
+      return { success: true, usedBy }
+    } catch (error) {
+      console.error('[Main] 检查面板使用情况失败:', error)
+      return { success: false, usedBy: [], error: String(error) }
+    }
+  })
+  // --- Dashboard 界面配置管理 IPC 结束 ---
+
   // --- 固定图形管理 IPC ---
   const graphicBasePath = join(__dirname, '../../resources/CustomElement')
   const graphicFixPath = join(graphicBasePath, 'Fix')
@@ -1457,7 +1565,7 @@ message CustomDataBlock {
         const cdataMatch = terrainSection.match(/<data><!\[CDATA\[([\s\S]*?)\]\]><\/data>/)
         // 支持普通格式: <data>...</data>
         const normalMatch = terrainSection.match(/<data>([\s\S]*?)<\/data>/)
-        const terrainJson = cdataMatch ? cdataMatch[1] : (normalMatch ? normalMatch[1].trim() : null)
+        const terrainJson = cdataMatch ? cdataMatch[1] : normalMatch ? normalMatch[1].trim() : null
         if (terrainJson) {
           try {
             terrainData = JSON.parse(terrainJson)

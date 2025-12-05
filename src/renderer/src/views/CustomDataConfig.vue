@@ -323,7 +323,7 @@ const currentRobotId = computed(() => {
   if (keys.length > 0) {
     return keys[0]
   }
-  
+
   return null
 })
 
@@ -564,7 +564,7 @@ function getImageProgress(imgId: number): {
   const totalBlocks = firstBlock.total_block
   const received = blocks.size
   const percentage = Math.round((received / totalBlocks) * 100)
-  
+
   return {
     received,
     percentage,
@@ -676,7 +676,7 @@ watch(
   () => imageBlockFields.value,
   (newFields) => {
     console.log(`[watch] 触发，字段数=${Object.keys(newFields).length}`)
-    
+
     // 遍历所有字段
     for (const [, blockData] of Object.entries(newFields)) {
       const imgId = blockData.img_id
@@ -704,7 +704,9 @@ watch(
       // 只在收集齐全时才尝试拼合（避免无效调用）
       const totalBlocks = blockData.total_block
       if (blocksForImage.size === totalBlocks) {
-        console.log(`[图像块] imgId=${imgId} 已收集齐全 (${blocksForImage.size}/${totalBlocks})，开始拼合`)
+        console.log(
+          `[图像块] imgId=${imgId} 已收集齐全 (${blocksForImage.size}/${totalBlocks})，开始拼合`
+        )
         assembleImage(imgId)
       }
     }

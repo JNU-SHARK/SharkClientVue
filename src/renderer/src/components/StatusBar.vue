@@ -1,12 +1,31 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useDashboardStore } from '@renderer/store'
+import { useMqttDataStore } from '@renderer/store/modules/mqtt_data'
+import { CurrentStage } from '@renderer/utils/mqtt_protocol'
 import { storeToRefs } from 'pinia'
 
 // 获取 store
 const store = useDashboardStore()
-const { matchStatus, score, robotStatusFlags, showRemainingTime, formattedMatchTime } =
-  storeToRefs(store)
+const mqttStore = useMqttDataStore()
+const { robotStatusFlags, showRemainingTime } = storeToRefs(store)
+
+// 从 MQTT 数据获取比分
+const score = computed(() => ({
+  red: mqttStore.gameStatus.redScore,
+  blue: mqttStore.gameStatus.blueScore
+}))
+
+// 从 MQTT 数据获取当前金币
+const remainingEconomy = computed(() => mqttStore.logisticsStatus.remainingEconomy ?? 0)
+
+// ==================== 比赛时间管理 ====================
+/** 本地比赛倒计时（整秒） */
+const localMatchTime = ref<number>(0)
+/** 上次本地递减的时间戳 */
+const lastTickTime = ref<number>(0)
+/** 本地计时器 */
+let matchTimerInterval: ReturnType<typeof setInterval> | null = null
 
 // 状态标签定义（动态，根据是否有超电调整）
 const STATUS_LABELS = computed<Record<string, string>>(() => {
@@ -46,42 +65,87 @@ const actualEnergyWidth = computed(() => {
   return (energy / totalMaxEnergy.value) * 100
 })
 
-// 状态显示配置
-const statusConfig = {
-  waiting: {
-    text: '等待开始',
-    color: '#60a5fa',
-    glowColor: '59, 130, 246'
-  },
-  technical_pause: {
-    text: '技术暂停',
-    color: '#f59e0b',
-    glowColor: '245, 158, 11'
-  },
-  paused: {
-    text: '比赛暂停',
-    color: '#ef4444',
-    glowColor: '239, 68, 68'
-  },
-  running: {
-    text: null, // 显示时间
-    color: '#10b981',
-    glowColor: '16, 185, 129'
+// ==================== 比赛状态计算属性 ====================
+/** 是否处于比赛中阶段 */
+const isInFightingStage = computed(() => {
+  return mqttStore.gameStatus.currentStage === CurrentStage.FIGHTING
+})
+
+/** 比赛是否暂停 */
+const isMatchPaused = computed(() => {
+  return mqttStore.gameStatus.isPaused
+})
+
+/** 格式化比赛时间 MM:SS */
+const formattedMatchTime = computed(() => {
+  const seconds = Math.max(0, localMatchTime.value)
+  const mins = Math.floor(seconds / 60)
+  const secs = seconds % 60
+  return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
+})
+
+/** 是否显示比赛时间（在比赛中阶段显示） */
+const showMatchTime = computed(() => {
+  // 只要在比赛阶段就显示，showRemainingTime 用于控制是否在 Dashboard 外隐藏
+  return isInFightingStage.value
+})
+
+// ==================== 时间同步逻辑 ====================
+/** 启动本地计时器（每秒减1） */
+function startLocalTimer(): void {
+  if (matchTimerInterval) return
+
+  lastTickTime.value = Date.now()
+
+  matchTimerInterval = setInterval(() => {
+    if (localMatchTime.value > 0) {
+      const now = Date.now()
+      // 每过 1000ms 减少 1 秒
+      if (now - lastTickTime.value >= 1000) {
+        localMatchTime.value = Math.max(0, localMatchTime.value - 1)
+        lastTickTime.value = now
+      }
+    }
+  }, 100)
+}
+
+/** 停止本地计时器 */
+function stopLocalTimer(): void {
+  if (matchTimerInterval) {
+    clearInterval(matchTimerInterval)
+    matchTimerInterval = null
   }
 }
 
-// 当前状态配置
-const currentStatusConfig = computed(() => statusConfig[matchStatus.value])
+// 监听比赛阶段变化
+watch(
+  () => mqttStore.gameStatus.currentStage,
+  (newStage) => {
+    if (newStage === CurrentStage.FIGHTING) {
+      // 进入比赛阶段，同步服务器时间并启动本地计时器
+      localMatchTime.value = Math.floor(mqttStore.gameStatus.stageCountdownSec)
+      lastTickTime.value = Date.now()
+      startLocalTimer()
+    } else {
+      stopLocalTimer()
+      localMatchTime.value = 0
+    }
+  },
+  { immediate: true }
+)
 
-// 显示文本
-const displayText = computed(() => {
-  if (matchStatus.value === 'running') {
-    return formattedMatchTime.value
+// 监听服务器时间变化，直接同步（每次收到消息都同步）
+watch(
+  () => mqttStore.gameStatus.stageCountdownSec,
+  (newTime) => {
+    if (isInFightingStage.value) {
+      localMatchTime.value = Math.floor(newTime)
+      lastTickTime.value = Date.now()
+    }
   }
-  return currentStatusConfig.value.text
-})
+)
 
-// 监听主进程状态变化
+// 监听主进程状态变化（保持向后兼容）
 onMounted(() => {
   if (window.api?.onMatchStatusChanged) {
     window.api.onMatchStatusChanged((status) => {
@@ -89,9 +153,17 @@ onMounted(() => {
       store.setMatchStatus(status)
     })
   }
+
+  // 初始同步
+  if (isInFightingStage.value) {
+    localMatchTime.value = Math.floor(mqttStore.gameStatus.stageCountdownSec)
+    lastTickTime.value = Date.now()
+    startLocalTimer()
+  }
 })
 
 onUnmounted(() => {
+  stopLocalTimer()
   store.stopMatchTimer()
 })
 
@@ -158,18 +230,31 @@ defineExpose({
         </div>
       </div>
 
-      <!-- 比赛状态显示 - 醒目样式 -->
-      <div v-if="showRemainingTime" class="match-status-display">
-        <div
-          class="status-badge"
-          :class="[`status-${matchStatus}`, { 'status-running': matchStatus === 'running' }]"
-        >
-          <div class="status-indicator"></div>
-          <span class="status-text">{{ displayText }}</span>
+      <!-- 比赛时间显示 - 仅在比赛中阶段显示 -->
+      <div v-if="showMatchTime" class="match-time-display">
+        <div class="time-badge" :class="{ paused: isMatchPaused }">
+          <span class="time-text">{{ formattedMatchTime }}</span>
         </div>
       </div>
 
-      <!-- 右侧可以添加其他内容，如果需要 -->
+      <!-- 金币显示 -->
+      <div class="economy-display">
+        <div class="economy-badge">
+          <svg
+            class="coin-icon"
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <circle cx="12" cy="12" r="10"></circle>
+            <path d="M12 6v12M9 9h6M9 15h6"></path>
+          </svg>
+          <span class="economy-value">{{ remainingEconomy }}</span>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -540,5 +625,103 @@ defineExpose({
     transform: scale(1.1);
     box-shadow: 0 0 16px rgba(16, 185, 129, 1);
   }
+}
+
+/* ==================== 新版比赛时间显示 ==================== */
+.match-time-display {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.time-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 20px;
+  min-width: 100px;
+  height: 44px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.25) 0%, rgba(5, 150, 105, 0.15) 100%);
+  border: 1px solid rgba(16, 185, 129, 0.5);
+  box-shadow:
+    0 0 20px rgba(16, 185, 129, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  transition: all 0.3s ease;
+}
+
+.time-badge.paused {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.25) 0%, rgba(220, 38, 38, 0.15) 100%);
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  box-shadow: 0 0 20px rgba(239, 68, 68, 0.3);
+  animation: pauseBlink 1s ease-in-out infinite;
+}
+
+.time-text {
+  font-size: 26px;
+  font-weight: 700;
+  font-family: 'Consolas', 'Monaco', var(--font-tech-mono), monospace;
+  color: #34d399;
+  text-shadow: 0 0 15px rgba(16, 185, 129, 0.6);
+  letter-spacing: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.time-badge.paused .time-text {
+  color: #f87171;
+  text-shadow: 0 0 15px rgba(239, 68, 68, 0.6);
+}
+
+@keyframes pauseBlink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+/* ==================== 金币显示 ==================== */
+.economy-display {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.economy-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  height: 38px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.2) 0%, rgba(202, 138, 4, 0.1) 100%);
+  border: 1px solid rgba(234, 179, 8, 0.4);
+  box-shadow:
+    0 0 12px rgba(234, 179, 8, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  transition: all 0.3s ease;
+}
+
+.economy-badge:hover {
+  box-shadow: 0 0 16px rgba(234, 179, 8, 0.3);
+}
+
+.coin-icon {
+  color: #fbbf24;
+  filter: drop-shadow(0 0 4px rgba(251, 191, 36, 0.5));
+}
+
+.economy-value {
+  font-size: 16px;
+  font-weight: 700;
+  font-family: 'Consolas', 'Monaco', var(--font-tech-mono), monospace;
+  color: #fbbf24;
+  text-shadow: 0 0 8px rgba(251, 191, 36, 0.4);
+  letter-spacing: 1px;
+  font-variant-numeric: tabular-nums;
+  min-width: 50px;
+  text-align: center;
 }
 </style>

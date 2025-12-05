@@ -3,7 +3,7 @@
     <!-- 梯形背景容器 -->
     <div class="health-bar-container">
       <!-- 进度条 -->
-      <div 
+      <div
         class="health-fill"
         :style="{ width: healthPercent + '%' }"
         :class="{
@@ -11,15 +11,13 @@
           warning: healthPercent < 50 && healthPercent >= 30
         }"
       ></div>
-      
+
       <!-- 装饰线 -->
       <div class="health-deco-line"></div>
     </div>
-    
+
     <!-- 数值显示 (绝对定位，不倾斜) -->
-    <div class="health-text">
-      {{ currentHealth }} / {{ maxHealth }}
-    </div>
+    <div class="health-text">{{ currentHealth }} / {{ maxHealth }}</div>
   </div>
 </template>
 
@@ -90,7 +88,9 @@ const healthPercent = computed(() => {
   bottom: 0;
   width: 2px;
   background: #60a5fa;
-  box-shadow: 0 0 10px #3b82f6, 0 0 20px #3b82f6;
+  box-shadow:
+    0 0 10px #3b82f6,
+    0 0 20px #3b82f6;
 }
 
 /* 警告色 (黄色) */
@@ -100,7 +100,9 @@ const healthPercent = computed(() => {
 
 .health-fill.warning::after {
   background: #fbbf24;
-  box-shadow: 0 0 10px #f59e0b, 0 0 20px #f59e0b;
+  box-shadow:
+    0 0 10px #f59e0b,
+    0 0 20px #f59e0b;
 }
 
 /* 危险色 (红色) */
@@ -110,7 +112,9 @@ const healthPercent = computed(() => {
 
 .health-fill.critical::after {
   background: #f87171;
-  box-shadow: 0 0 10px #ef4444, 0 0 20px #ef4444;
+  box-shadow:
+    0 0 10px #ef4444,
+    0 0 20px #ef4444;
 }
 
 .health-deco-line {
@@ -126,7 +130,7 @@ const healthPercent = computed(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  
+
   font-family: 'Orbitron', 'Arial', sans-serif;
   font-weight: 700;
   font-size: 16px;

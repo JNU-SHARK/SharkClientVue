@@ -10,13 +10,13 @@
       <span class="menu-title">机器人配置</span>
       <button class="close-btn" @click="$emit('close')">×</button>
     </div>
-    
+
     <div class="menu-content">
       <div class="form-group">
         <label>名称</label>
         <input v-model="localData.name" type="text" class="input-field" @change="updateData" />
       </div>
-      
+
       <div class="form-group">
         <label>队伍</label>
         <select v-model="localData.team" class="select-field" @change="updateData">
@@ -24,42 +24,81 @@
           <option value="blue">蓝队</option>
         </select>
       </div>
-      
+
       <div class="form-group">
         <label>HP</label>
-        <input v-model.number="localData.hp" type="number" class="input-field" @change="updateData" />
+        <input
+          v-model.number="localData.hp"
+          type="number"
+          class="input-field"
+          @change="updateData"
+        />
       </div>
-      
+
       <div class="form-group">
         <label>弹药</label>
-        <input v-model.number="localData.ammo" type="number" class="input-field" @change="updateData" />
+        <input
+          v-model.number="localData.ammo"
+          type="number"
+          class="input-field"
+          @change="updateData"
+        />
       </div>
 
       <div class="form-group">
         <label>速度</label>
-        <input v-model.number="localData.speed" type="number" step="0.1" class="input-field" @change="updateData" />
+        <input
+          v-model.number="localData.speed"
+          type="number"
+          step="0.1"
+          class="input-field"
+          @change="updateData"
+        />
       </div>
 
       <div class="form-group">
         <label>质量</label>
         <div class="input-with-unit">
-          <input v-model.number="localData.mass" type="number" step="1" min="1" class="input-field" @change="updateData" />
+          <input
+            v-model.number="localData.mass"
+            type="number"
+            step="1"
+            min="1"
+            class="input-field"
+            @change="updateData"
+          />
           <span class="unit">kg</span>
         </div>
       </div>
-      
+
       <div class="actions">
         <button class="action-btn drive-btn" @click="$emit('drive', localData.id)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
             <circle cx="12" cy="12" r="10"></circle>
             <polygon points="10 8 16 12 10 16 10 8"></polygon>
           </svg>
           驾驶模式
         </button>
         <button class="action-btn delete-btn" @click="$emit('delete', localData.id)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
             <polyline points="3 6 5 6 21 6"></polyline>
-            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+            <path
+              d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
+            ></path>
           </svg>
           删除
         </button>
@@ -97,11 +136,15 @@ const localData = ref<RobotData>({
   mass: 20
 })
 
-watch(() => props.robotData, (newVal) => {
-  if (newVal) {
-    localData.value = { ...newVal }
-  }
-}, { immediate: true })
+watch(
+  () => props.robotData,
+  (newVal) => {
+    if (newVal) {
+      localData.value = { ...newVal }
+    }
+  },
+  { immediate: true }
+)
 
 function updateData(): void {
   emit('update', localData.value)
@@ -168,7 +211,8 @@ function updateData(): void {
   color: rgba(255, 255, 255, 0.6);
 }
 
-.input-field, .select-field {
+.input-field,
+.select-field {
   flex: 1;
   background: rgba(0, 0, 0, 0.3);
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -179,7 +223,8 @@ function updateData(): void {
   outline: none;
 }
 
-.input-field:focus, .select-field:focus {
+.input-field:focus,
+.select-field:focus {
   border-color: #3b82f6;
 }
 

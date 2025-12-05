@@ -54,24 +54,27 @@ const MAX_EVENT_HISTORY = 100
 /** 机器人数量（每队） */
 const ROBOTS_PER_TEAM = 7
 
-/** 机器人类型名称到 ID 的映射表 */
+/**
+ * 机器人类型名称到 ID 的映射表
+ * 初始默认值，会在运行时从配置文件动态加载更新
+ */
 const ROBOT_TYPE_TO_ID: Record<string, number> = {
-  '红方1号英雄': 1,
-  '蓝方1号英雄': 101,
-  '红方3号步兵': 3,
-  '蓝方3号步兵': 103,
-  '红方4号步兵': 4,
-  '蓝方4号步兵': 104,
-  '红方5号步兵': 5,
-  '蓝方5号步兵': 105,
-  '红方2号工程': 2,
-  '蓝方2号工程': 102,
-  '红方6号无人机': 6,
-  '蓝方6号无人机': 106,
-  '红方7号哨兵': 7,
-  '蓝方7号哨兵': 107,
-  '红方雷达站': 9,
-  '蓝方雷达站': 109
+  红方1号英雄: 1,
+  蓝方1号英雄: 101,
+  红方3号步兵: 3,
+  蓝方3号步兵: 103,
+  红方4号步兵: 4,
+  蓝方4号步兵: 104,
+  红方5号步兵: 5,
+  蓝方5号步兵: 105,
+  红方2号工程: 2,
+  蓝方2号工程: 102,
+  红方6号无人机: 6,
+  蓝方6号无人机: 106,
+  红方7号哨兵: 7,
+  蓝方7号哨兵: 107,
+  红方雷达站: 9,
+  蓝方雷达站: 109
 }
 
 // ==================== 类型定义 ====================
@@ -88,7 +91,7 @@ interface RobotData {
   fieldState: number // 上场状态(0=已上场,1=未上场)
   performanceSystemShooter: number // 性能体系-发射机构
   performanceSystemChassis: number // 性能体系-底盘
-  
+
   // 动态状态
   currentHealth: number
   maxHealth: number // 由服务器提供
@@ -103,21 +106,25 @@ interface RobotData {
   remainingAmmo: number
   level: number // 当前等级 - 由服务器提供
   currentExperience: number
-  
+  experienceForUpgrade: number // 升级所需经验
+
   // 位置
   x: number
   y: number
   z: number
   yaw: number
-  
+
   // 模块状态
   moduleStatus: RobotModuleStatus | null
-  
+
   // 其他状态
   isAlive: boolean
   isPendingRespawn: boolean
   isOutOfCombat: boolean
-  
+  outOfCombatCountdown: number // 脱战倒计时（秒）
+  canRemoteHeal: boolean // 是否可以远程补血
+  canRemoteAmmo: boolean // 是否可以远程补弹
+
   // 时间戳
   lastUpdate: number
 }
@@ -205,6 +212,9 @@ export const useMqttDataStore = defineStore('mqttData', () => {
   /** 当前选中的机器人类型名称 */
   const currentRobotType = ref<string>('')
 
+  /** ID 不匹配警告状态（避免重复弹窗） */
+  const idMismatchWarned = ref<boolean>(false)
+
   /** 当前选中机器人的 ID */
   const currentRobotId = computed(() => {
     if (!currentRobotType.value) return 0
@@ -212,12 +222,103 @@ export const useMqttDataStore = defineStore('mqttData', () => {
   })
 
   /**
+   * 从配置文件加载 ID 映射
+   * 异步加载，更新 ROBOT_TYPE_TO_ID 映射表
+   */
+  async function loadRobotIdMappings(): Promise<void> {
+    try {
+      if (window.api?.getRobotConfig) {
+        const config = await window.api.getRobotConfig()
+        if (config?.robotMappings) {
+          // 更新映射表
+          for (const [name, mapping] of Object.entries(config.robotMappings)) {
+            if (mapping.id !== undefined) {
+              ROBOT_TYPE_TO_ID[name] = mapping.id
+            }
+          }
+          console.log('[MQTT Store] 已从配置文件加载机器人 ID 映射')
+        }
+      }
+    } catch (error) {
+      console.error('[MQTT Store] 加载机器人 ID 映射失败:', error)
+    }
+  }
+
+  /**
+   * 清除所有机器人数据（切换 ID 时调用）
+   */
+  function clearAllRobotData(): void {
+    // 清除红队数据
+    redRobots.clear()
+    // 清除蓝队数据
+    blueRobots.clear()
+    // 清除受伤统计
+    injuryStats.clear()
+    // 清除复活状态
+    respawnStatus.clear()
+    // 清除自定义数据
+    customData.clear()
+    // 重置 ID 不匹配警告状态
+    idMismatchWarned.value = false
+
+    console.log('[MQTT Store] 已清除所有机器人数据')
+  }
+
+  /** ID 不匹配警告消息的 ID（用于关闭弹窗） */
+  let idMismatchMessageId: string | null = null
+
+  /**
+   * 检测服务器 ID 与本地 ID 是否匹配
+   * @param serverRobotId 服务器返回的机器人 ID
+   * @returns 是否匹配
+   */
+  function checkRobotIdMatch(serverRobotId: number): boolean {
+    const localId = currentRobotId.value
+    if (localId === 0) return true // 本地未选择机器人，不检测
+
+    // 检查服务器 ID 是否与本地选择的 ID 匹配
+    if (serverRobotId !== localId) {
+      // 仅在未警告过时弹出消息
+      if (!idMismatchWarned.value) {
+        idMismatchWarned.value = true
+
+        // 使用全局消息服务显示警告
+        import('./message_service').then(({ showWarning }) => {
+          idMismatchMessageId = showWarning(
+            '机器人 ID 不匹配',
+            `服务器端和本地机器人配置不匹配，请检查 ID 设置是否正确。\n本地 ID: ${localId}，服务器 ID: ${serverRobotId}`,
+            0 // 不自动关闭
+          )
+        })
+
+        console.warn(
+          `[MQTT Store] ⚠️ 机器人 ID 不匹配! 本地 ID: ${localId}, 服务器 ID: ${serverRobotId}`
+        )
+      }
+      return false
+    }
+
+    // ID 匹配，如果之前有警告弹窗则关闭它
+    if (idMismatchWarned.value && idMismatchMessageId) {
+      import('./message_service').then(({ dismissMessage }) => {
+        if (idMismatchMessageId) {
+          dismissMessage(idMismatchMessageId)
+          idMismatchMessageId = null
+        }
+      })
+      idMismatchWarned.value = false
+      console.log('[MQTT Store] ✓ ID 匹配成功，关闭警告弹窗')
+    }
+
+    return true
+  }
+
+  /**
    * 初始化当前选中机器人的数据槽位
-   * 
+   *
    * MQTT 协议说明：
-   * - MQTT 传输的机器人数据本身不包含 ID
-   * - ID 由用户选择的机器人类型决定（事先约定）
-   * - 切换机器人类型时，清除旧数据，初始化新的数据槽位
+   * - ID 由用户预先与服务器协商确定
+   * - 切换机器人类型时，清除所有旧数据，仅初始化新 ID 的数据槽位
    */
   function initializeCurrentRobot(robotTypeName: string): void {
     const robotId = ROBOT_TYPE_TO_ID[robotTypeName]
@@ -229,22 +330,8 @@ export const useMqttDataStore = defineStore('mqttData', () => {
     const team = robotId < 100 ? 'red' : 'blue'
     const robotMap = team === 'red' ? redRobots : blueRobots
 
-    // 清除同队伍的其他机器人数据（因为只关注当前选中的机器人）
-    if (team === 'red') {
-      redRobots.clear()
-      // 清除旧的统计数据
-      for (let i = 1; i <= 7; i++) {
-        injuryStats.delete(i)
-        respawnStatus.delete(i)
-      }
-    } else {
-      blueRobots.clear()
-      // 清除旧的统计数据
-      for (let i = 101; i <= 107; i++) {
-        injuryStats.delete(i)
-        respawnStatus.delete(i)
-      }
-    }
+    // 🔑 关键变更：清除所有机器人数据，仅保留当前选中的 ID
+    clearAllRobotData()
 
     // 初始化当前机器人的数据槽位
     robotMap.set(robotId, {
@@ -270,6 +357,7 @@ export const useMqttDataStore = defineStore('mqttData', () => {
       remainingAmmo: 0,
       level: 1, // 服务器会更新
       currentExperience: 0,
+      experienceForUpgrade: 100, // 默认升级所需经验
       x: 0,
       y: 0,
       z: 0,
@@ -289,6 +377,9 @@ export const useMqttDataStore = defineStore('mqttData', () => {
       isAlive: false,
       isPendingRespawn: false,
       isOutOfCombat: false,
+      outOfCombatCountdown: 0,
+      canRemoteHeal: false,
+      canRemoteAmmo: false,
       lastUpdate: Date.now()
     })
 
@@ -321,20 +412,31 @@ export const useMqttDataStore = defineStore('mqttData', () => {
 
   /**
    * 更新当前选中的机器人类型
-   * 会清除旧数据并初始化新的数据槽位
+   * 会清除所有旧数据并初始化新的数据槽位
+   * @param robotTypeName 机器人类型名称（如"红方3号步兵"）
+   * @param loadFromConfig 是否先从配置文件加载 ID 映射（默认 true）
    */
-  function updateCurrentRobotType(robotTypeName: string): void {
+  async function updateCurrentRobotType(
+    robotTypeName: string,
+    loadFromConfig = true
+  ): Promise<void> {
     if (currentRobotType.value === robotTypeName) return
-    
+
+    // 先从配置文件加载 ID 映射
+    if (loadFromConfig) {
+      await loadRobotIdMappings()
+    }
+
     currentRobotType.value = robotTypeName
     initializeCurrentRobot(robotTypeName)
-    console.log(`[MQTT Store] 切换机器人类型: ${robotTypeName}`)
+    console.log(`[MQTT Store] 切换机器人类型: ${robotTypeName}, 当前 ID: ${currentRobotId.value}`)
   }
 
   // 不自动初始化，等待 Dashboard 传递当前选中的机器人类型
   // 这样避免初始化不需要的数据
 
   /** 自定义数据 Map (robotId -> parsedData) */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const customData = reactive<Map<number, any>>(new Map())
 
   // ==================== Buff 和判罚 ====================
@@ -489,6 +591,7 @@ export const useMqttDataStore = defineStore('mqttData', () => {
         remainingAmmo: 0,
         level: 1, // 服务器会更新
         currentExperience: 0,
+        experienceForUpgrade: 100, // 默认升级所需经验
         // 位置
         x: 0,
         y: 0,
@@ -500,6 +603,9 @@ export const useMqttDataStore = defineStore('mqttData', () => {
         isAlive: false,
         isPendingRespawn: false,
         isOutOfCombat: false,
+        outOfCombatCountdown: 0,
+        canRemoteHeal: false,
+        canRemoteAmmo: false,
         lastUpdate: Date.now()
       }
       robotMap.set(robotId, robot)
@@ -574,10 +680,23 @@ export const useMqttDataStore = defineStore('mqttData', () => {
   /**
    * 更新机器人静态状态
    * 注意：机器人 ID 由服务器在此消息中提供，所有静态属性均由服务器同步
+   * 🔑 关键：每次都进行 ID 匹配检测，不匹配时忽略数据
    */
   function updateRobotStaticStatus(status: RobotStaticStatus): void {
-    const team = getRobotTeam(status.robotId)
-    const robot = getOrCreateRobot(status.robotId, team)
+    // 🔑 ID 匹配检测 - 不匹配时不处理数据
+    if (!checkRobotIdMatch(status.robotId)) {
+      console.warn(
+        `[MQTT] 忽略 RobotStaticStatus 数据 - ID 不匹配 (服务器: ${status.robotId}, 本地: ${currentRobotId.value})`
+      )
+      return
+    }
+
+    // ID 匹配，使用当前选中的机器人 ID 存储数据
+    const robotId = currentRobotId.value
+    if (robotId <= 0) return
+
+    const team = getRobotTeam(robotId)
+    const robot = getOrCreateRobot(robotId, team)
 
     // 连接和状态信息（服务器提供）
     robot.connectionState = status.connectionState
@@ -602,7 +721,15 @@ export const useMqttDataStore = defineStore('mqttData', () => {
 
     robot.lastUpdate = Date.now()
 
-    console.log('[MQTT] 机器人静态状态更新 (ID:', status.robotId, ', 类型:', status.robotType, ', 等级:', status.level, ')')
+    console.log(
+      '[MQTT] 机器人静态状态更新 (ID:',
+      robotId,
+      ', 类型:',
+      status.robotType,
+      ', 等级:',
+      status.level,
+      ')'
+    )
   }
 
   /**
@@ -618,7 +745,11 @@ export const useMqttDataStore = defineStore('mqttData', () => {
     robot.currentBufferEnergy = status.currentBufferEnergy
     robot.remainingAmmo = status.remainingAmmo
     robot.currentExperience = status.currentExperience
+    robot.experienceForUpgrade = status.experienceForUpgrade
     robot.isOutOfCombat = status.isOutOfCombat
+    robot.outOfCombatCountdown = status.outOfCombatCountdown ?? 0
+    robot.canRemoteHeal = status.canRemoteHeal ?? false
+    robot.canRemoteAmmo = status.canRemoteAmmo ?? false
     robot.lastUpdate = Date.now()
   }
 
@@ -645,6 +776,10 @@ export const useMqttDataStore = defineStore('mqttData', () => {
 
     robot.moduleStatus = status
     robot.lastUpdate = Date.now()
+    console.log(
+      `[MQTT] 机器人模块状态更新 (ID: ${robotId}, 当前选中: ${currentRobotId.value})`,
+      status
+    )
   }
 
   /**
@@ -689,12 +824,45 @@ export const useMqttDataStore = defineStore('mqttData', () => {
     console.log('[MQTT] Buff 更新:', BuffType[buff.buffType], buff)
   }
 
+  /** 判罚倒计时定时器 */
+  let penaltyCountdownTimer: ReturnType<typeof setInterval> | null = null
+
   /**
    * 更新判罚信息
+   * 自动启动倒计时，倒计时结束后清除判罚
    */
   function updatePenaltyInfo(penalty: PenaltyInfo): void {
-    penaltyInfo.value = penalty
+    // 清除之前的倒计时
+    if (penaltyCountdownTimer) {
+      clearInterval(penaltyCountdownTimer)
+      penaltyCountdownTimer = null
+    }
+
+    // 设置判罚信息（创建副本以便修改）
+    penaltyInfo.value = { ...penalty }
     console.log('[MQTT] 判罚:', PenaltyType[penalty.penaltyType], penalty)
+
+    // 如果有判罚效果时长，启动倒计时
+    if (penalty.penaltyEffectSec > 0) {
+      penaltyCountdownTimer = setInterval(() => {
+        if (penaltyInfo.value && penaltyInfo.value.penaltyEffectSec > 0) {
+          penaltyInfo.value = {
+            ...penaltyInfo.value,
+            penaltyEffectSec: penaltyInfo.value.penaltyEffectSec - 1
+          }
+
+          // 倒计时结束，清除判罚
+          if (penaltyInfo.value.penaltyEffectSec <= 0) {
+            console.log('[MQTT] 判罚倒计时结束，清除判罚')
+            penaltyInfo.value = null
+            if (penaltyCountdownTimer) {
+              clearInterval(penaltyCountdownTimer)
+              penaltyCountdownTimer = null
+            }
+          }
+        }
+      }, 1000)
+    }
   }
 
   /**
@@ -737,8 +905,14 @@ export const useMqttDataStore = defineStore('mqttData', () => {
     console.log('[MQTT] 空中支援状态:', AirSupportStatus[status.airsupportStatus], status)
   }
 
+  /** 机器人配置缓存类型 */
+  interface RobotConfigCacheType {
+    robotTypes: Record<string, { customDataProto?: string }>
+    robotMappings: Record<string, { type: string; team: string; number: number; id?: number }>
+  }
+
   /** 机器人配置缓存 */
-  let robotConfigCache: any = null
+  let robotConfigCache: RobotConfigCacheType | null = null
 
   /** 当前加载的 Proto 配置 */
   let currentProtoConfig: { robotName: string; robotType: string; protoPath: string } | null = null
@@ -801,8 +975,10 @@ export const useMqttDataStore = defineStore('mqttData', () => {
   async function handleCustomByteBlock(data: CustomByteBlock, robotId: number): Promise<void> {
     // data.data 可能是数组（bytes: Array）或 Uint8Array
     const rawData = data.data
-    const dataLength = Array.isArray(rawData) ? rawData.length : rawData?.length ?? 0
-    console.log(`[MQTT] 收到 CustomByteBlock: Robot ID=${robotId}, 数据长度=${dataLength}, 类型=${typeof rawData}, isArray=${Array.isArray(rawData)}`)
+    const dataLength = Array.isArray(rawData) ? rawData.length : (rawData?.length ?? 0)
+    console.log(
+      `[MQTT] 收到 CustomByteBlock: Robot ID=${robotId}, 数据长度=${dataLength}, 类型=${typeof rawData}, isArray=${Array.isArray(rawData)}`
+    )
 
     // 检查是否已加载 Proto 配置
     if (!currentProtoConfig) {
@@ -840,7 +1016,7 @@ export const useMqttDataStore = defineStore('mqttData', () => {
    */
   function handleMessage(topic: string, type: MessageType, data: unknown): void {
     console.log(`[MQTT Store] 收到消息: topic=${topic}, type=${type}`)
-    
+
     // 更新统计
     connectionStats.value.totalMessages++
     connectionStats.value.lastMessageTime = Date.now()
@@ -877,31 +1053,41 @@ export const useMqttDataStore = defineStore('mqttData', () => {
         addEvent(data as Event)
         break
       case 'robot_static_status':
+        // RobotStaticStatus 消息自带 robotId，用于 ID 匹配检测
         updateRobotStaticStatus(data as RobotStaticStatus)
         break
+      // ==================== 以下消息都是当前机器人的数据（一对一通信） ====================
       case 'robot_dynamic_status':
-        // 需要从 topic 中提取 robotId
-        updateRobotDynamicStatus(data as RobotDynamicStatus, extractRobotIdFromTopic(topic))
+        if (currentRobotId.value > 0) {
+          updateRobotDynamicStatus(data as RobotDynamicStatus, currentRobotId.value)
+        }
         break
       case 'robot_position':
-        updateRobotPosition(data as RobotPosition, extractRobotIdFromTopic(topic))
+        if (currentRobotId.value > 0) {
+          updateRobotPosition(data as RobotPosition, currentRobotId.value)
+        }
         break
-      case 'custom_byte_block': {
-        // CustomByteBlock topic 可能不包含 robot ID（例如：'CustomByteBlock'）
-        // 优先从 topic 提取，如果提取失败则使用默认 ID
-        const robotId = extractRobotIdFromTopic(topic) || 100
-        handleCustomByteBlock(data as CustomByteBlock, robotId)
+      case 'custom_byte_block':
+        if (currentRobotId.value > 0) {
+          handleCustomByteBlock(data as CustomByteBlock, currentRobotId.value)
+        }
         break
-      }
       case 'robot_module_status':
-        updateRobotModuleStatus(data as RobotModuleStatus, extractRobotIdFromTopic(topic))
+        if (currentRobotId.value > 0) {
+          updateRobotModuleStatus(data as RobotModuleStatus, currentRobotId.value)
+        }
         break
       case 'robot_injury_stat':
-        updateRobotInjuryStat(data as RobotInjuryStat, extractRobotIdFromTopic(topic))
+        if (currentRobotId.value > 0) {
+          updateRobotInjuryStat(data as RobotInjuryStat, currentRobotId.value)
+        }
         break
       case 'robot_respawn_status':
-        updateRobotRespawnStatus(data as RobotRespawnStatus, extractRobotIdFromTopic(topic))
+        if (currentRobotId.value > 0) {
+          updateRobotRespawnStatus(data as RobotRespawnStatus, currentRobotId.value)
+        }
         break
+      // ==================== 结束：当前机器人消息 ====================
       case 'buff':
         updateBuff(data as Buff)
         break
@@ -923,15 +1109,6 @@ export const useMqttDataStore = defineStore('mqttData', () => {
       default:
         console.log('[MQTT] 未处理的消息类型:', type, topic)
     }
-  }
-
-  /**
-   * 从 topic 中提取机器人 ID
-   * 例如: "shark/robot/1/dynamic" -> 1
-   */
-  function extractRobotIdFromTopic(topic: string): number {
-    const match = topic.match(/robot\/(\d+)/)
-    return match ? parseInt(match[1]) : 0
   }
 
   // ==================== 工具方法 ====================
@@ -1113,9 +1290,13 @@ export const useMqttDataStore = defineStore('mqttData', () => {
     stopMpsCounter,
     loadRobotProtoConfig,
     updateCurrentRobotType,
+    loadRobotIdMappings,
+    clearAllRobotData,
+    checkRobotIdMatch,
 
     // 当前机器人状态
     currentRobotType,
-    currentRobotId
+    currentRobotId,
+    idMismatchWarned
   }
 })

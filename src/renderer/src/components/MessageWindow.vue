@@ -11,7 +11,8 @@
           <!-- 复活进度条 -->
           <div class="respawn-progress-section">
             <div class="respawn-progress-label">
-              复活倒计时: {{ formatRespawnTime(respawnProgress.current) }} / {{ formatRespawnTime(respawnProgress.total) }}
+              复活倒计时: {{ formatRespawnTime(respawnProgress.current) }} /
+              {{ formatRespawnTime(respawnProgress.total) }}
             </div>
             <div class="respawn-progress-bar">
               <div
@@ -20,7 +21,11 @@
               ></div>
             </div>
             <div class="respawn-countdown">
-              {{ canConfirmRespawn ? '可以复活！' : `还需 ${Math.ceil(respawnProgress.total - respawnProgress.current)} 秒` }}
+              {{
+                canConfirmRespawn
+                  ? '可以复活！'
+                  : `还需 ${Math.ceil(respawnProgress.total - respawnProgress.current)} 秒`
+              }}
             </div>
           </div>
 
@@ -89,7 +94,21 @@
               <div class="message-sub-text">{{ message.subText }}</div>
             </template>
 
-            <!-- 进度条类型显示 -->
+            <!-- 已过时间类型显示（自检阶段） -->
+            <template v-else-if="message.specialType === 'gameStageElapsed'">
+              <div class="elapsed-time-display">
+                已过 {{ formatCountdown(message.countdown ?? 0) }}
+              </div>
+              <div class="progress-bar-container" :class="{ blinking: message.isBlinking }">
+                <div
+                  class="progress-bar-fill"
+                  :style="{ width: `${message.progress ?? 0}%` }"
+                ></div>
+              </div>
+              <div class="message-sub-text">{{ message.subText }}</div>
+            </template>
+
+            <!-- 进度条类型显示（旧版兼容） -->
             <template v-else-if="message.specialType === 'gameStageProgress'">
               <div class="progress-bar-container">
                 <div
@@ -124,12 +143,19 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, reactive, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, reactive } from 'vue'
 import { useMqttDataStore } from '../store/modules/mqtt_data'
+import { onMessage, onDismiss, type GlobalMessage } from '../store/modules/message_service'
+import { CurrentStage } from '../utils/mqtt_protocol'
 
 // ==================== 类型定义 ====================
 type MessageLevel = 'info' | 'warning' | 'danger'
-type SpecialType = 'gameStage' | 'gameStageCountdown' | 'gameStageProgress' | undefined
+type SpecialType =
+  | 'gameStage'
+  | 'gameStageCountdown'
+  | 'gameStageProgress'
+  | 'gameStageElapsed'
+  | undefined
 
 interface MessageConfig {
   id: string
@@ -166,6 +192,11 @@ interface ActiveMessage {
   countdownPath?: string
   progressPath?: string
   totalTime?: number
+  // 新增：本地计时器相关
+  localTimer?: number // 本地倒计时/计时值
+  localTimerPaused?: boolean // 是否暂停计时
+  lastSyncTime?: number // 上次同步时间戳
+  isBlinking?: boolean // 进度条是否闪烁
 }
 
 interface MessageYamlConfig {
@@ -192,56 +223,32 @@ const respawnStatus = reactive({
   canPayForRespawn: true
 })
 
-// 记录是否曾经阵亡（用于保持面板显示直到服务器确认）
-const wasDeadOnce = ref(false)
-
-// 获取当前机器人是否阵亡
-const isCurrentRobotDead = computed(() => {
-  const robotId = mqttStore.currentRobotId
-  if (robotId > 100) {
-    const robot = mqttStore.blueRobots.get(robotId)
-    return robot?.isAlive === false
-  } else {
-    const robot = mqttStore.redRobots.get(robotId)
-    return robot?.isAlive === false
-  }
-})
-
-// 监听阵亡状态变化
-watch(isCurrentRobotDead, (isDead, wasDead) => {
-  if (isDead && !wasDead) {
-    // 机器人刚阵亡，标记曾经阵亡
-    wasDeadOnce.value = true
-  } else if (!isDead && wasDead) {
-    // 机器人刚复活，重置标记
-    wasDeadOnce.value = false
-  }
-}, { immediate: true })
-
 // 检查是否在比赛中 (FIGHTING 阶段)
 const isInMatch = computed(() => {
   // CurrentStage.FIGHTING = 4
   return mqttStore.gameStatus.currentStage === 4
 })
 
-// 显示复活面板: 仅在比赛中阵亡才显示，直到 isPendingRespawn=false 且机器人存活
+// 检查当前机器人是否阵亡（从 RobotStaticStatus 中获取）
+const isCurrentRobotDead = computed(() => {
+  const robotId = mqttStore.currentRobotId
+  if (!robotId) return false
+  const robot = mqttStore.getRobot(robotId)
+  return robot?.isAlive === false
+})
+
+// 显示复活面板的条件：
+// 1. 必须在比赛中
+// 2. 机器人已阵亡（RobotStaticStatus.isAlive === false）
+// 3. 正在等待复活（RespawnStatus.isPendingRespawn === true）
 const showRespawnPanel = computed(() => {
   // 必须在比赛中才显示复活面板
   if (!isInMatch.value) {
     return false
   }
-  
-  // 如果有 MQTT RespawnStatus 且 isPendingRespawn=true，显示面板
-  if (respawnStatus.isPendingRespawn) {
-    return true
-  }
-  
-  // 如果曾经阵亡且机器人仍然阵亡，保持面板显示
-  if (wasDeadOnce.value && isCurrentRobotDead.value) {
-    return true
-  }
-  
-  return false
+
+  // 必须同时满足：机器人阵亡 + 正在等待复活
+  return isCurrentRobotDead.value && respawnStatus.isPendingRespawn
 })
 
 const respawnProgress = computed(() => ({
@@ -285,24 +292,11 @@ const handleConfirmRespawn = (): void => {
   // TODO: 发送确认复活指令
 }
 
-// 复活倒计时开始时间
-let respawnStartTime: number | null = null
-
 // 更新复活状态
 const updateRespawnStatus = (): void => {
   const robotId = mqttStore.currentRobotId
   const status = mqttStore.getRobotRespawnStatus(robotId)
-  
-  // 检查机器人是否阵亡
-  let isRobotDead = false
-  if (robotId > 100) {
-    const robot = mqttStore.blueRobots.get(robotId)
-    isRobotDead = robot?.isAlive === false
-  } else {
-    const robot = mqttStore.redRobots.get(robotId)
-    isRobotDead = robot?.isAlive === false
-  }
-  
+
   if (status) {
     // 有 MQTT RespawnStatus 数据，使用它
     respawnStatus.isPendingRespawn = status.isPendingRespawn
@@ -311,27 +305,15 @@ const updateRespawnStatus = (): void => {
     respawnStatus.canFreeRespawn = status.canFreeRespawn
     respawnStatus.goldCostForRespawn = status.goldCostForRespawn
     respawnStatus.canPayForRespawn = status.canPayForRespawn
-    respawnStartTime = null
-  } else if (isRobotDead) {
-    // 没有 MQTT 数据但机器人阵亡，使用模拟进度
-    if (respawnStartTime === null) {
-      respawnStartTime = Date.now()
-    }
-    
-    const elapsedSec = (Date.now() - respawnStartTime) / 1000
-    const totalRespawnTime = 10 // 默认10秒复活时间
-    
-    respawnStatus.isPendingRespawn = false // 不使用这个，用 showRespawnPanel 计算
-    respawnStatus.totalRespawnProgress = totalRespawnTime
-    respawnStatus.currentRespawnProgress = Math.min(elapsedSec, totalRespawnTime)
+  } else {
+    // 没有 MQTT RespawnStatus 数据，重置状态
+    // 不再模拟复活进度，完全依赖服务器数据
+    respawnStatus.isPendingRespawn = false
+    respawnStatus.totalRespawnProgress = 100
+    respawnStatus.currentRespawnProgress = 0
     respawnStatus.canFreeRespawn = true
     respawnStatus.goldCostForRespawn = 50
     respawnStatus.canPayForRespawn = true
-  } else {
-    // 机器人存活，重置状态
-    respawnStartTime = null
-    respawnStatus.isPendingRespawn = false
-    respawnStatus.currentRespawnProgress = 0
   }
 }
 
@@ -343,6 +325,16 @@ const previousValues = ref<Record<string, unknown>>({})
 const gameStageMessageId = ref<string | null>(null)
 const pauseMessageId = ref<string | null>(null)
 let messageIdCounter = 0
+
+// ==================== 比赛阶段状态管理 ====================
+/** 当前阶段的本地时间（秒）- 用于倒计时或已过时间 */
+const localStageTime = ref<number>(0)
+/** 进度条是否闪烁（超过5秒未同步） */
+const progressBlinking = ref<boolean>(false)
+/** 5秒倒计时是否已完成 */
+const countdown5sFinished = ref<boolean>(false)
+/** 是否显示"比赛即将开始" */
+const showMatchStartingSoon = ref<boolean>(false)
 
 // ==================== 计算属性 ====================
 const visibleMessages = computed(() => {
@@ -399,6 +391,7 @@ const addMessage = (msgConfig: MessageConfig): void => {
 
   const text = msgConfig.messageTemplate
   const top = displayConfig.topOffset + messages.value.length * (70 + displayConfig.messageGap)
+  const now = Date.now()
 
   const newMessage: ActiveMessage = {
     id: `msg-${++messageIdCounter}`,
@@ -409,11 +402,36 @@ const addMessage = (msgConfig: MessageConfig): void => {
     subText: msgConfig.subText,
     duration: msgConfig.duration,
     top,
-    createdAt: Date.now(),
+    createdAt: now,
     specialType: msgConfig.specialType,
     countdownPath: msgConfig.countdownPath,
     progressPath: msgConfig.progressPath,
     totalTime: msgConfig.totalTime
+  }
+
+  // 初始化本地计时器（对于需要倒计时/已过时间的消息）
+  if (msgConfig.specialType === 'gameStageCountdown' && msgConfig.countdownPath) {
+    // 5秒倒计时阶段：始终从5开始
+    if (msgConfig.id === 'game_stage_countdown_5s') {
+      newMessage.localTimer = 5
+      newMessage.countdown = 5
+      newMessage.lastSyncTime = now
+      newMessage.localTimerPaused = false
+    } else {
+      // 准备阶段：从服务器数据初始化
+      const serverCountdown = mqttStore.gameStatus.stageCountdownSec
+      newMessage.localTimer = serverCountdown
+      newMessage.countdown = serverCountdown
+      newMessage.lastSyncTime = now
+      newMessage.localTimerPaused = mqttStore.gameStatus.isPaused
+    }
+  } else if (msgConfig.specialType === 'gameStageElapsed' && msgConfig.progressPath) {
+    // 自检阶段：初始化已过时间
+    const serverElapsed = mqttStore.gameStatus.stageElapsedSec
+    newMessage.localTimer = serverElapsed
+    newMessage.countdown = serverElapsed
+    newMessage.lastSyncTime = now
+    newMessage.localTimerPaused = mqttStore.gameStatus.isPaused
   }
 
   if (msgConfig.specialType?.startsWith('gameStage')) {
@@ -479,12 +497,19 @@ const getMqttValue = (path: string): unknown => {
   const parts = path.split('.')
   let value: unknown = mqttStore
 
+  // 处理 currentRobot 前缀
   if (parts[0] === 'currentRobot') {
     const robotId = mqttStore.currentRobotId
     const robot =
       robotId > 100 ? mqttStore.blueRobots.get(robotId) : mqttStore.redRobots.get(robotId)
     if (!robot) return undefined
     value = robot
+    parts.shift()
+  }
+
+  // 处理 penaltyInfo 路径 - 直接从 store 获取
+  if (parts[0] === 'penaltyInfo') {
+    value = mqttStore.penaltyInfo
     parts.shift()
   }
 
@@ -529,42 +554,230 @@ const checkTrigger = (msgConfig: MessageConfig, currentValue: unknown): boolean 
   }
 }
 
+// ==================== 上一次服务器数据记录 ====================
+let lastServerCountdown: number | null = null
+let lastServerElapsed: number | null = null
+let lastPausedState: boolean | null = null
+
 // ==================== 更新实时数据 ====================
 const updateRealtimeData = (): void => {
+  const currentStage = mqttStore.gameStatus.currentStage
+  const serverCountdown = mqttStore.gameStatus.stageCountdownSec
+  const serverElapsed = mqttStore.gameStatus.stageElapsedSec
+  const isPaused = mqttStore.gameStatus.isPaused
+  const now = Date.now()
+
+  // 检测服务器数据是否更新（用于同步）
+  const serverCountdownChanged = serverCountdown !== lastServerCountdown
+  const serverElapsedChanged = serverElapsed !== lastServerElapsed
+  const pauseStateChanged = isPaused !== lastPausedState
+
   for (const msg of messages.value) {
+    // 准备阶段：倒计时，从服务器同步并本地倒计时
     if (msg.specialType === 'gameStageCountdown' && msg.countdownPath) {
-      const countdown = getMqttValue(msg.countdownPath)
-      if (typeof countdown === 'number') {
-        msg.countdown = countdown
+      if (currentStage === CurrentStage.PREPARATION) {
+        // 暂停状态变化时的处理
+        if (pauseStateChanged) {
+          if (isPaused) {
+            // 进入暂停：记录当前显示的倒计时值，停止本地计时
+            msg.localTimerPaused = true
+            // 保持当前 countdown 值不变
+          } else {
+            // 取消暂停：用服务器当前值重新开始本地倒计时
+            msg.localTimer = serverCountdown
+            msg.lastSyncTime = now
+            msg.localTimerPaused = false
+          }
+        }
+        // 服务器数据更新时同步（非暂停状态）
+        else if (serverCountdownChanged && !isPaused) {
+          msg.localTimer = serverCountdown
+          msg.lastSyncTime = now
+          msg.localTimerPaused = false
+        }
+
+        // 本地倒计时计算
+        if (msg.localTimerPaused) {
+          // 暂停时保持当前值不变（已经设置过了）
+          // countdown 保持上一次的值
+        } else if (msg.localTimer !== undefined && msg.localTimer > 0) {
+          // 正常倒计时：从同步时间点开始计算已过时间
+          const elapsed = (now - (msg.lastSyncTime || now)) / 1000
+          msg.countdown = Math.max(0, msg.localTimer - elapsed)
+        } else {
+          msg.countdown = msg.localTimer || 0
+        }
+
+        // 更新标题和样式
+        if (isPaused && msg.configId === 'game_stage_prepare') {
+          msg.title = '技术暂停'
+          msg.subText = '暂停中，请等待'
+          msg.level = 'warning'
+        } else if (msg.configId === 'game_stage_prepare') {
+          msg.title = '准备阶段'
+          msg.subText = '准备阶段倒计时'
+          msg.level = 'info'
+        }
+      }
+      // 5秒倒计时阶段 - 始终从5开始倒计时，不依赖服务器数据
+      else if (
+        currentStage === CurrentStage.COUNTDOWN_5S &&
+        msg.configId === 'game_stage_countdown_5s'
+      ) {
+        // 初始化5秒倒计时（只在第一次进入时设置）
+        if (msg.localTimer === undefined) {
+          msg.localTimer = 5
+          msg.lastSyncTime = now
+          msg.localTimerPaused = false
+        }
+
+        // 本地倒计时
+        if (!msg.localTimerPaused) {
+          const elapsed = (now - (msg.lastSyncTime || now)) / 1000
+          msg.countdown = Math.max(0, msg.localTimer - elapsed)
+        }
+
+        // 5秒后检查是否进入比赛中状态
+        if (msg.countdown !== undefined && msg.countdown <= 0 && !countdown5sFinished.value) {
+          countdown5sFinished.value = true
+        }
       }
     }
 
-    if (msg.specialType === 'gameStageProgress' && msg.progressPath && msg.totalTime) {
-      const elapsedTime = getMqttValue(msg.progressPath)
-      if (typeof elapsedTime === 'number') {
-        msg.progress = Math.min((elapsedTime / msg.totalTime) * 100, 100)
+    // 自检阶段：显示已过时间，进度条
+    if (msg.specialType === 'gameStageElapsed' && msg.progressPath) {
+      if (currentStage === CurrentStage.SELF_CHECK) {
+        // 暂停状态变化时的处理
+        if (pauseStateChanged) {
+          if (isPaused) {
+            // 进入暂停：停止本地计时
+            msg.localTimerPaused = true
+          } else {
+            // 取消暂停：用服务器当前值重新开始本地计时
+            msg.localTimer = serverElapsed
+            msg.lastSyncTime = now
+            msg.localTimerPaused = false
+            progressBlinking.value = false
+          }
+        }
+        // 服务器数据更新时同步（非暂停状态）
+        else if (serverElapsedChanged && !isPaused) {
+          msg.localTimer = serverElapsed
+          msg.lastSyncTime = now
+          msg.localTimerPaused = false
+          progressBlinking.value = false
+        }
+
+        // 检查是否超过5秒没有同步（只在非暂停状态下）
+        if (!isPaused && !msg.localTimerPaused) {
+          const timeSinceSync = (now - (msg.lastSyncTime || now)) / 1000
+          if (timeSinceSync > 5) {
+            msg.localTimerPaused = true
+            progressBlinking.value = true
+          }
+        }
+
+        // 本地计时计算
+        if (msg.localTimerPaused || isPaused) {
+          // 暂停时保持当前值
+          msg.countdown = msg.localTimer || 0
+        } else if (msg.localTimer !== undefined) {
+          const elapsed = (now - (msg.lastSyncTime || now)) / 1000
+          msg.countdown = msg.localTimer + elapsed // 已过时间增加
+        } else {
+          msg.countdown = 0
+        }
+
+        // 计算进度条（假设自检总时间15秒）
+        const totalTime = msg.totalTime || 15
+        msg.progress = Math.min(((msg.countdown || 0) / totalTime) * 100, 100)
+        msg.isBlinking = progressBlinking.value
+
+        // 更新标题
+        if (isPaused) {
+          msg.title = '暂停：裁判系统正在发力'
+          msg.subText = '等待裁判系统恢复'
+        } else if (progressBlinking.value) {
+          msg.title = '系统自检'
+          msg.subText = '等待服务器同步...'
+        } else {
+          msg.title = '系统自检'
+          msg.subText = '系统自检中，请等待'
+        }
       }
     }
   }
+
+  // 处理"比赛即将开始"状态
+  if (
+    currentStage === CurrentStage.COUNTDOWN_5S &&
+    countdown5sFinished.value &&
+    !showMatchStartingSoon.value
+  ) {
+    showMatchStartingSoon.value = true
+    // 找到当前5秒倒计时消息并更新
+    const countdownMsg = messages.value.find((m) => m.configId === 'game_stage_countdown_5s')
+    if (countdownMsg) {
+      countdownMsg.title = '比赛即将开始'
+      countdownMsg.countdown = 0
+      countdownMsg.subText = '等待比赛开始...'
+    }
+  }
+
+  // 更新上一次的服务器数据记录
+  lastServerCountdown = serverCountdown
+  lastServerElapsed = serverElapsed
+  lastPausedState = isPaused
 }
 
 // ==================== 检查比赛阶段变化 ====================
 const checkGameStageMessages = (): void => {
   if (!config.value) return
 
-  const isPaused = getMqttValue('gameStatus.isPaused')
-  const pauseConfig = config.value.messages.find((m) => m.id === 'game_stage_pause')
+  const currentStage = mqttStore.gameStatus.currentStage as number
 
-  if (isPaused === true && !pauseMessageId.value && pauseConfig) {
-    addMessage(pauseConfig)
-  } else if (isPaused !== true && pauseMessageId.value) {
-    dismissMessage(pauseMessageId.value)
+  // 注意：准备阶段和自检阶段的暂停处理已在 updateRealtimeData 中完成
+  // 这里只处理阶段切换逻辑
+
+  // 比赛中阶段：不显示弹窗，通过 StatusBar 显示倒计时
+  if (currentStage === CurrentStage.FIGHTING) {
+    // 清除所有比赛阶段消息
+    const stageMessageIds = config.value.messages
+      .filter((m) => m.specialType?.startsWith('gameStage'))
+      .map((m) => m.id)
+    messages.value = messages.value.filter((m) => !stageMessageIds.includes(m.configId))
+    updateMessagePositions()
+
+    // 重置状态
+    countdown5sFinished.value = false
+    showMatchStartingSoon.value = false
+    localStageTime.value = 0
+    gameStageMessageId.value = null
+    return
   }
 
-  if (isPaused === true) return
+  // 结算阶段：显示结算消息
+  if (currentStage === CurrentStage.SETTLEMENT) {
+    const settlementConfig = config.value.messages.find((m) => m.id === 'game_stage_settlement')
+    const existingMsg = messages.value.find((m) => m.configId === 'game_stage_settlement')
+    if (settlementConfig && !existingMsg) {
+      // 清除其他阶段消息
+      const otherStageIds = config.value.messages
+        .filter(
+          (m) =>
+            m.specialType?.startsWith('gameStage') &&
+            m.id !== 'game_stage_settlement' &&
+            m.id !== 'game_stage_pause'
+        )
+        .map((m) => m.id)
+      messages.value = messages.value.filter((m) => !otherStageIds.includes(m.configId))
+      updateMessagePositions()
+      addMessage(settlementConfig)
+    }
+    return
+  }
 
-  const currentStage = getMqttValue('gameStatus.currentStage')
-
+  // 其他阶段正常处理
   const stageConfigs = config.value.messages.filter(
     (m) =>
       m.specialType?.startsWith('gameStage') &&
@@ -577,6 +790,12 @@ const checkGameStageMessages = (): void => {
     const stageConfig = stageConfigs[0]
     const existingMsg = messages.value.find((m) => m.configId === stageConfig.id)
     if (!existingMsg) {
+      // 阶段切换时重置本地状态
+      localStageTime.value = 0
+      countdown5sFinished.value = false
+      showMatchStartingSoon.value = false
+      progressBlinking.value = false
+
       const otherStageIds = config.value.messages
         .filter(
           (m) =>
@@ -617,6 +836,53 @@ const checkMessages = (): void => {
 
 // ==================== 生命周期 ====================
 let checkInterval: ReturnType<typeof setInterval> | null = null
+let unsubscribeGlobalMessages: (() => void) | null = null
+let unsubscribeGlobalDismiss: (() => void) | null = null
+
+/** 全局消息 ID 到本地消息 ID 的映射 */
+const globalToLocalIdMap = ref<Map<string, string>>(new Map())
+
+/**
+ * 显示消息
+ */
+function showMessageInternal(
+  level: MessageLevel,
+  title: string,
+  text: string,
+  duration = 3000,
+  globalMsgId?: string
+): void {
+  const displayConfig = config.value?.display ?? getDefaultConfig().display
+  const top = displayConfig.topOffset + messages.value.length * (70 + displayConfig.messageGap)
+
+  const newMessage: ActiveMessage = {
+    id: `msg-${++messageIdCounter}`,
+    configId: 'manual',
+    level,
+    title,
+    text,
+    duration,
+    top,
+    createdAt: Date.now()
+  }
+
+  messages.value.push(newMessage)
+
+  // 如果是全局消息，建立 ID 映射
+  if (globalMsgId) {
+    globalToLocalIdMap.value.set(globalMsgId, newMessage.id)
+  }
+
+  if (duration > 0) {
+    setTimeout(() => {
+      dismissMessage(newMessage.id)
+      // 清理 ID 映射
+      if (globalMsgId) {
+        globalToLocalIdMap.value.delete(globalMsgId)
+      }
+    }, duration)
+  }
+}
 
 onMounted(async () => {
   await loadConfig()
@@ -626,39 +892,46 @@ onMounted(async () => {
     }
   }
   checkInterval = setInterval(checkMessages, 100)
+
+  // 订阅全局消息服务
+  unsubscribeGlobalMessages = onMessage((globalMsg: GlobalMessage) => {
+    showMessageInternal(
+      globalMsg.level,
+      globalMsg.title,
+      globalMsg.text,
+      globalMsg.duration,
+      globalMsg.id
+    )
+  })
+
+  // 订阅全局消息删除事件
+  unsubscribeGlobalDismiss = onDismiss((globalMsgId: string) => {
+    const localId = globalToLocalIdMap.value.get(globalMsgId)
+    if (localId) {
+      dismissMessage(localId)
+      globalToLocalIdMap.value.delete(globalMsgId)
+      console.log(`[MessageWindow] 收到删除事件，删除消息: ${globalMsgId} -> ${localId}`)
+    }
+  })
 })
 
 onUnmounted(() => {
   if (checkInterval) {
     clearInterval(checkInterval)
   }
+  // 取消订阅全局消息
+  if (unsubscribeGlobalMessages) {
+    unsubscribeGlobalMessages()
+  }
+  // 取消订阅全局消息删除事件
+  if (unsubscribeGlobalDismiss) {
+    unsubscribeGlobalDismiss()
+  }
 })
 
 // ==================== 暴露方法 ====================
 defineExpose({
-  showMessage: (level: MessageLevel, title: string, text: string, duration = 3000) => {
-    const displayConfig = config.value?.display ?? getDefaultConfig().display
-    const top = displayConfig.topOffset + messages.value.length * (70 + displayConfig.messageGap)
-
-    const newMessage: ActiveMessage = {
-      id: `msg-${++messageIdCounter}`,
-      configId: 'manual',
-      level,
-      title,
-      text,
-      duration,
-      top,
-      createdAt: Date.now()
-    }
-
-    messages.value.push(newMessage)
-
-    if (duration > 0) {
-      setTimeout(() => {
-        dismissMessage(newMessage.id)
-      }, duration)
-    }
-  }
+  showMessage: showMessageInternal
 })
 </script>
 
@@ -940,6 +1213,15 @@ defineExpose({
   margin: 4px 0;
 }
 
+.elapsed-time-display {
+  font-size: 20px;
+  font-weight: bold;
+  color: #fbbf24;
+  font-family: 'Consolas', 'Monaco', monospace;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+  margin: 4px 0;
+}
+
 .message-sub-text {
   font-size: 11px;
   color: rgba(255, 255, 255, 0.6);
@@ -952,6 +1234,36 @@ defineExpose({
   border-radius: 4px;
   overflow: hidden;
   margin: 8px 0;
+}
+
+.progress-bar-container.blinking {
+  animation: blink-border 0.8s ease-in-out infinite;
+}
+
+.progress-bar-container.blinking .progress-bar-fill {
+  animation: blink-fill 0.8s ease-in-out infinite;
+}
+
+@keyframes blink-border {
+  0%,
+  100% {
+    background: rgba(255, 255, 255, 0.15);
+    border: 1px solid transparent;
+  }
+  50% {
+    background: rgba(234, 179, 8, 0.3);
+    border: 1px solid rgba(234, 179, 8, 0.6);
+  }
+}
+
+@keyframes blink-fill {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
 }
 
 .progress-bar-fill {

@@ -21,20 +21,20 @@
 
 动态组件可以显示实时变化的数据，支持 MQTT 数据绑定：
 
-| 组件类型 | 说明 | 支持功能 |
-|---------|------|---------|
-| **DataBar** | 数据条 | MQTT 绑定、单位、公式、单/双模式 |
-| **DataRing** | 环形图 | MQTT 绑定、单位、公式 |
-| **DataNumber** | 数字显示 | MQTT 绑定 |
-| **StatusIndicator** | 状态指示灯 | MQTT 绑定（仅布尔值） |
-| **MultiStatusIndicator** | 多状态指示器 | MQTT 绑定 |
+| 组件类型                 | 说明         | 支持功能                         |
+| ------------------------ | ------------ | -------------------------------- |
+| **DataBar**              | 数据条       | MQTT 绑定、单位、公式、单/双模式 |
+| **DataRing**             | 环形图       | MQTT 绑定、单位、公式            |
+| **DataNumber**           | 数字显示     | MQTT 绑定                        |
+| **StatusIndicator**      | 状态指示灯   | MQTT 绑定（仅布尔值）            |
+| **MultiStatusIndicator** | 多状态指示器 | MQTT 绑定                        |
 
 ### 静态组件
 
 静态组件仅显示固定内容，不支持 MQTT 绑定：
 
-| 组件类型 | 说明 |
-|---------|------|
+| 组件类型     | 说明     |
+| ------------ | -------- |
 | **DataText** | 文本标签 |
 
 ---
@@ -62,6 +62,7 @@
 系统提供 **200+ MQTT 数据点**（取决于机器人数量），基于 **RoboMaster 2026 协议 V1.0.0**：
 
 #### 📊 游戏状态（GameStatus）
+
 ```
 - 比赛阶段 (gameStatus.currentStage)
 - 当前回合 (gameStatus.currentRound)
@@ -74,6 +75,7 @@
 ```
 
 #### 🏰 全局单位状态（GlobalUnitStatus）
+
 ```
 - 基地血量 (globalUnitStatus.baseHealth)
 - 基地状态 (globalUnitStatus.baseStatus)
@@ -85,6 +87,7 @@
 ```
 
 #### 💰 后勤状态（GlobalLogisticsStatus）
+
 ```
 - 剩余经济 (logisticsStatus.remainingEconomy)
 - 累计获得经济 (logisticsStatus.totalEconomyObtained)
@@ -93,7 +96,9 @@
 ```
 
 #### 🔴🔵 机器人数据（完整版）
+
 每个机器人有 **19 个基础数据点**：
+
 ```
 基础属性：
 - 血量 (robot.red.1.currentHealth)
@@ -122,7 +127,9 @@
 ```
 
 #### 💔 机器人受伤统计（RobotInjuryStat）[新增]
+
 每个机器人有 **5 个受伤统计数据**：
+
 ```
 - 累计受伤 (injuryStats.1.totalDamage)
 - 撞击伤害 (injuryStats.1.collisionDamage)
@@ -132,7 +139,9 @@
 ```
 
 #### ⏱️ 机器人复活状态（RobotRespawnStatus）[新增]
+
 每个机器人有 **5 个复活相关数据**：
+
 ```
 - 待复活 (respawnStatus.1.isPendingRespawn)
 - 复活进度 (respawnStatus.1.currentRespawnProgress)
@@ -142,7 +151,9 @@
 ```
 
 #### 🔧 机器人模块状态（RobotModuleStatus）[新增]
+
 每个机器人有 **6 个模块状态数据**：
+
 ```
 - 电源模块 (robot.red.1.moduleStatus.powerManager)
 - 17mm发射 (robot.red.1.moduleStatus.smallShooter)
@@ -153,12 +164,14 @@
 ```
 
 #### 🤖 哨兵状态（SentinelStatusSync）
+
 ```
 - 哨兵姿态 (sentinelStatus.postureId) [1进攻/2防御/3移动]
 - 哨兵弱化状态 (sentinelStatus.isWeakened)
 ```
 
 #### 🎯 能量机关状态（RuneStatusSync）
+
 ```
 - 能量机关状态 (runeStatus.runeStatus)
 - 已激活臂数 (runeStatus.activatedArms)
@@ -166,6 +179,7 @@
 ```
 
 #### ✈️ 空中支援状态（AirSupportStatusSync）
+
 ```
 - 空中支援状态 (airSupportStatus.airsupportStatus)
 - 空中支援剩余时间 (airSupportStatus.leftTime)
@@ -173,18 +187,21 @@
 ```
 
 #### ✨ Buff状态（Buff）
+
 ```
 - Buff剩余时间 (activeBuffs[0].buffLeftTime)
 - Buff类型信息动态显示
 ```
 
 #### ⚠️ 判罚信息（PenaltyInfo）
+
 ```
 - 判罚类型 (penaltyInfo.penaltyType)
 - 判罚剩余时间 (penaltyInfo.penaltyLeftTime)
 ```
 
 #### 📡 雷达检测（RaderInfoToClient）
+
 ```
 - 雷达目标ID (radarDetections[0].targetRobotId)
 - 雷达X坐标 (radarDetections[0].x)
@@ -192,6 +209,7 @@
 ```
 
 #### 📈 统计数据（Stats）
+
 ```
 - 总击杀数 (stats.totalKills)
 - 死亡数 (stats.deaths)
@@ -200,6 +218,7 @@
 ```
 
 #### 🎯 雷达检测
+
 ```
 - 检测目标数 (radarDetections.length)
 - 目标坐标 (radarDetections[0].x)
@@ -221,15 +240,17 @@
    - 选择"绑定 MQTT 数据" → "配置单位和公式"
 
 2. **设置显示单位**（可选）
+
    ```
    输入框：°C, m/s, %, 分, J 等
    效果：显示在数值后面
    ```
 
 3. **设置计算公式**
+
    ```
    公式格式：JavaScript 表达式，使用 value 表示原始数据
-   
+
    示例：
    - value * 100      （转百分比）
    - value / 1000     （千米转米）
@@ -245,6 +266,7 @@ MQTT 原始数据 → 计算公式 → 显示值 + 单位
 ```
 
 **示例**：
+
 ```
 原始数据：25
 公式：value * 100
@@ -285,12 +307,12 @@ MQTT 原始数据 → 计算公式 → 显示值 + 单位
 
 ```xml
 <widgets>
-  <widget 
-    id="widget-1764596562630" 
+  <widget
+    id="widget-1764596562630"
     styleId="data-bar-basic"
-    x="50" 
-    y="50" 
-    width="200" 
+    x="50"
+    y="50"
+    width="200"
     height="50"
     zIndex="0"
     mqttBinding="gameStatus.redScore"
@@ -311,6 +333,7 @@ MQTT 原始数据 → 计算公式 → 显示值 + 单位
 ### 加载机制
 
 应用启动时自动：
+
 1. 扫描 `resources/HUDPanel/` 目录
 2. 解析所有 XML 文件
 3. 加载 `<widgets>` 节点配置
@@ -379,6 +402,7 @@ MQTT 原始数据 → 计算公式 → 显示值 + 单位
 ### Q: 绑定 MQTT 后组件不更新？
 
 **A**: 检查以下几点：
+
 1. MQTT 服务是否已连接（查看状态栏）
 2. 数据路径是否正确（在控制台查看错误）
 3. 尝试切换到其他数据源测试
@@ -386,7 +410,8 @@ MQTT 原始数据 → 计算公式 → 显示值 + 单位
 
 ### Q: 公式计算错误？
 
-**A**: 
+**A**:
+
 1. 检查公式语法是否正确
 2. 使用 `console.log` 查看错误信息（F12 开发者工具）
 3. 确保使用 `value` 作为变量名
@@ -396,6 +421,7 @@ MQTT 原始数据 → 计算公式 → 显示值 + 单位
 ### Q: 配置没有保存？
 
 **A**:
+
 1. 确保退出编辑模式（`Ctrl+E`）
 2. 查看控制台是否有保存错误
 3. 检查 XML 文件权限
@@ -404,6 +430,7 @@ MQTT 原始数据 → 计算公式 → 显示值 + 单位
 ### Q: 状态指示器不响应？
 
 **A**:
+
 1. 确认绑定的是布尔类型数据
 2. 非布尔值会自动转换（0 = false, 其他 = true）
 3. 检查 MQTT 数据是否实时更新
@@ -411,6 +438,7 @@ MQTT 原始数据 → 计算公式 → 显示值 + 单位
 ### Q: 组件标签没有自动更新？
 
 **A**:
+
 1. 确保选择的是完整的 MQTT 选项（带中文名称）
 2. 重新绑定数据
 3. 手动修改标签（右键 → 重命名显示名称）
@@ -420,21 +448,25 @@ MQTT 原始数据 → 计算公式 → 显示值 + 单位
 ## 最佳实践
 
 ### 1. 命名规范
+
 - 使用有意义的标签名称
 - 区分相似数据（如红队/蓝队）
 - 添加单位提高可读性
 
 ### 2. 公式设计
+
 - 保持公式简单易懂
 - 添加注释说明（在配置时记录）
 - 测试边界情况（0、负数、最大值）
 
 ### 3. 布局组织
+
 - 相关组件靠近放置
 - 使用网格对齐（10px 吸附）
 - 避免重叠遮挡
 
 ### 4. 性能优化
+
 - 避免过多组件（建议 < 20 个/窗口）
 - 复杂公式可能影响性能
 - 定期清理未使用的组件
@@ -444,20 +476,26 @@ MQTT 原始数据 → 计算公式 → 显示值 + 单位
 ## 进阶技巧
 
 ### 1. 条件显示
+
 使用公式实现条件值：
+
 ```javascript
-value > 50 ? value : 0  // 大于 50 才显示
+value > 50 ? value : 0 // 大于 50 才显示
 ```
 
 ### 2. 组合计算
+
 结合多个数据点（需要自定义实现）：
+
 ```javascript
 // 示例：血量百分比
-(currentHealth / maxHealth) * 100
+;(currentHealth / maxHealth) * 100
 ```
 
 ### 3. 阈值警告
+
 配合颜色属性：
+
 ```
 - value < 30: 红色警告
 - 30 <= value < 70: 黄色提示
@@ -465,10 +503,11 @@ value > 50 ? value : 0  // 大于 50 才显示
 ```
 
 ### 4. 自定义格式化
+
 ```javascript
-value.toFixed(2)           // 两位小数
-Math.floor(value)          // 向下取整
-Math.ceil(value)           // 向上取整
+value.toFixed(2) // 两位小数
+Math.floor(value) // 向下取整
+Math.ceil(value) // 向上取整
 Math.round(value * 10) / 10 // 保留一位小数
 ```
 

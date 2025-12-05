@@ -4,9 +4,9 @@
     <div class="avatar-section">
       <div class="avatar-circle">
         <!-- 机器人图片 -->
-        <img 
+        <img
           v-if="!imageLoadError"
-          :src="robotAvatarUrl" 
+          :src="robotAvatarUrl"
           class="robot-avatar-img"
           @error="handleImageError"
           alt="Robot Avatar"
@@ -18,6 +18,10 @@
       <!-- 等级指示器 (叠加在左上角) -->
       <div class="level-overlay">
         <RobotLevelDisplay :current-level="robotLevel" />
+      </div>
+      <!-- 战斗状态指示器 -->
+      <div class="combat-status-badge" :class="combatStatusClass">
+        {{ combatStatusText }}
       </div>
     </div>
 
@@ -82,19 +86,25 @@ const robotId = computed(() => {
   }
   // 如果没有设置，尝试从 props 构造
   if (!props.robotName) return 1
-  
+
   // 机器人类型映射
   const typeMap: Record<string, number> = {
-    '英雄': 1, '工程': 2, '步兵': 3, '平衡步兵': 5, '无人机': 6, '哨兵': 7, '雷达站': 9
+    英雄: 1,
+    工程: 2,
+    步兵: 3,
+    平衡步兵: 5,
+    无人机: 6,
+    哨兵: 7,
+    雷达站: 9
   }
-  
+
   // 尝试从名称中提取类型
   for (const [typeName, typeId] of Object.entries(typeMap)) {
     if (props.robotName.includes(typeName)) {
       return props.team === 'blue' ? typeId + 100 : typeId
     }
   }
-  
+
   return props.team === 'blue' ? 101 : 1
 })
 
@@ -128,17 +138,43 @@ const robotMaxChassisEnergy = computed(() => currentRobot.value?.maxChassisEnerg
 /** 模块状态 - 来自 RobotModuleStatus */
 const robotModuleStatus = computed(() => currentRobot.value?.moduleStatus ?? null)
 
+/** 战斗状态 - 来自 RobotDynamicStatus.isOutOfCombat 和 outOfCombatCountdown */
+const isOutOfCombat = computed(() => currentRobot.value?.isOutOfCombat ?? false)
+const outOfCombatCountdown = computed(() => currentRobot.value?.outOfCombatCountdown ?? 0)
+
+/** 战斗状态文本 */
+const combatStatusText = computed(() => {
+  if (isOutOfCombat.value) {
+    return '已脱战'
+  }
+  if (outOfCombatCountdown.value > 0) {
+    return `脱离中(${outOfCombatCountdown.value}s)`
+  }
+  return '战斗中'
+})
+
+/** 战斗状态样式类 */
+const combatStatusClass = computed(() => {
+  if (isOutOfCombat.value) {
+    return 'status-out-of-combat'
+  }
+  if (outOfCombatCountdown.value > 0) {
+    return 'status-disengaging'
+  }
+  return 'status-in-combat'
+})
+
 /** 机器人头像 URL */
 const imageLoadError = ref(false)
 const robotAvatarUrl = computed(() => {
   // 重置错误状态，以便尝试加载新图片
   imageLoadError.value = false
-  
+
   const id = robotId.value
   const isRed = id < 100
   const color = isRed ? 'red' : 'blue'
   const typeId = id % 100
-  
+
   let type = 'infantry'
   if (typeId === 1) type = 'hero'
   else if (typeId === 2) type = 'engineer'
@@ -146,7 +182,7 @@ const robotAvatarUrl = computed(() => {
   else if (typeId === 6) type = 'drone'
   else if (typeId === 7) type = 'sentry'
   else if (typeId === 9) type = 'radar'
-  
+
   // 使用 app:// 协议访问 resources/robots_pic 目录
   return `app://robots_pic/${color}_teammate_avatar_${type}.png`
 })
@@ -159,22 +195,23 @@ const handleImageError = () => {
 // ==================== 监听机器人名称变化 ====================
 watch(
   () => props.robotName,
-  (newName) => {
+  async (newName) => {
     console.log('[RobotStateManager] 机器人名称切换:', newName, '-> ID:', robotId.value)
-    // 通知 MQTT Store 更新当前选中的机器人
+    // 通知 MQTT Store 更新当前选中的机器人（异步加载 ID 映射）
     if (newName) {
-      mqttStore.updateCurrentRobotType(newName)
+      await mqttStore.updateCurrentRobotType(newName)
+      console.log('[RobotStateManager] ID 更新完成, 当前 ID:', mqttStore.currentRobotId)
     }
   },
   { immediate: true }
 )
 
 // ==================== 生命周期 ====================
-onMounted(() => {
+onMounted(async () => {
   console.log('[RobotStateManager] 组件挂载, 机器人:', props.robotName, 'ID:', robotId.value)
   // 初始化时也要通知 MQTT Store
   if (props.robotName) {
-    mqttStore.updateCurrentRobotType(props.robotName)
+    await mqttStore.updateCurrentRobotType(props.robotName)
   }
 })
 </script>
@@ -203,7 +240,7 @@ onMounted(() => {
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.8);
   /* 无边框设计 - 仅保留微妙的发光效果 */
-  box-shadow: 
+  box-shadow:
     0 0 20px rgba(59, 130, 246, 0.2),
     inset 0 0 30px rgba(0, 0, 0, 0.5);
   position: relative;
@@ -218,7 +255,11 @@ onMounted(() => {
   left: -20%;
   width: 140%;
   height: 60%;
-  background: radial-gradient(ellipse at center bottom, rgba(59, 130, 246, 0.15) 0%, transparent 70%);
+  background: radial-gradient(
+    ellipse at center bottom,
+    rgba(59, 130, 246, 0.15) 0%,
+    transparent 70%
+  );
   pointer-events: none;
   z-index: 1;
 }
@@ -234,7 +275,7 @@ onMounted(() => {
 .robot-img-placeholder {
   width: 100%;
   height: 100%;
-  background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.1), transparent);
+  background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.1), transparent);
 }
 
 .robot-id-badge {
@@ -263,7 +304,69 @@ onMounted(() => {
   top: -2px;
   left: -2px;
   z-index: 10;
-  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5));
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
+}
+
+/* 战斗状态徽章 */
+.combat-status-badge {
+  position: absolute;
+  bottom: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+  z-index: 5;
+  font-family: 'Microsoft YaHei', sans-serif;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+}
+
+.combat-status-badge.status-in-combat {
+  background: linear-gradient(135deg, #dc2626, #b91c1c);
+  color: #fff;
+  border: 1px solid rgba(255, 100, 100, 0.3);
+  animation: combat-pulse 1.5s ease-in-out infinite;
+}
+
+.combat-status-badge.status-disengaging {
+  background: linear-gradient(135deg, #ea580c, #c2410c);
+  color: #fff;
+  border: 1px solid rgba(255, 180, 100, 0.3);
+  animation: disengaging-pulse 0.8s ease-in-out infinite;
+}
+
+.combat-status-badge.status-out-of-combat {
+  background: linear-gradient(135deg, #16a34a, #15803d);
+  color: #fff;
+  border: 1px solid rgba(100, 255, 150, 0.3);
+}
+
+@keyframes combat-pulse {
+  0%,
+  100% {
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+  }
+  50% {
+    box-shadow:
+      0 2px 8px rgba(220, 38, 38, 0.6),
+      0 0 12px rgba(220, 38, 38, 0.4);
+  }
+}
+
+@keyframes disengaging-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+  }
+  50% {
+    opacity: 0.8;
+    box-shadow:
+      0 2px 8px rgba(234, 88, 12, 0.6),
+      0 0 12px rgba(234, 88, 12, 0.4);
+  }
 }
 
 .info-section {
